@@ -14,7 +14,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / 'web' / 'tankarena'
 TITLE = "Tank Arena V2 - iPad Pro Edition"
-BUILD = "test 3"    # shown by ?info=1, so it is clear which build a device is running
+BUILD = "test 4"    # shown by ?info=1, so it is clear which build a device is running
 
 # pygbag's runtime looks for its packages on localhost:8000 when the page is opened as "localhost", which ends in a black
 # page unless pygbag's own test server is running; 127.0.0.1 is the same computer without that special case
@@ -22,6 +22,7 @@ STYLE = """<script>if (location.hostname === 'localhost') location.hostname = '1
     <style>
         html, body { background: #000 !important; overflow: hidden; height: 100%; touch-action: none; }
         canvas.emscripten { touch-action: none; outline: none; }
+        #infobox { pointer-events: none; }
     </style>
 </head>"""
 

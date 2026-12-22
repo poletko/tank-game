@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Headless smoke test: 6 fake players, many random rounds. Prints OK on success.
 
-Usage: python3 tests/smoke_test.py [--shots DIR]
+Usage: python3 tests/smoke_test.py [--shots DIR] [--rows=17|19|21]
 """
 import os
 import random
@@ -818,6 +818,8 @@ g.quiz = None
 g.to_lobby()
 g.mode = "versus"
 g.start_match()
+while not any(tanks.BUSH in row for row in g.arena.grid):   # now and then a random map has none
+    g.arena.generate()
 g.arena.sway = False
 g.arena.ground = None
 bushes = [(c, r) for r in range(tanks.ROWS) for c in range(tanks.COLS) if g.arena.grid[r][c] == tanks.BUSH]

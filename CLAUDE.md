@@ -179,6 +179,10 @@ Always run the smoke test after changes. For visual changes, also look at the sc
   sizes, frame rate and sound state. `web_sound.js` plays sounds with Web Audio: pygame's mixer goes through a
   ScriptProcessorNode on the game's thread and crackles in Safari. `Sounds` uses it when the page has it, else the mixer.
 
+- The arena is 17, 19 or 21 rows high (`pick_rows`, once at startup; the window decides in a browser, 17 on the
+  desktop). `H` and `ROWS` follow from it, and menus add `OY` to positions laid out for a height of 720. Run the smoke
+  test with `--rows=17`, `--rows=19` and `--rows=21`. In a browser `?rows=19` forces a height.
+
 ## Conventions
 - Keep it a single file with no dependencies beyond pygame and no external assets.
 - All on-screen text is in Slovenian (the user asked for it). Keep new text Slovenian, and check it fits: it's

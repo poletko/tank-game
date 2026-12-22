@@ -31,10 +31,35 @@ except Exception:  # very old pygame / missing SDL2 GameController support
 
 WEB = sys.platform == 'emscripten'   # running in a browser via pygbag
 
-W, H = 1280, 720
+W = 1280
 T = 40                      # tile size
-COLS, ROWS = 32, 17
+COLS = 32
 HUD = 40                    # height of the top status bar
+ROW_CHOICES = (17, 19, 21)  # arena heights for 16:9, 16:10 and iPad-shaped windows; odd, because maps mirror around a middle row
+
+
+def best_rows(vw, vh):
+    """The arena height that gives the biggest picture in a window, held in landscape."""
+    vw, vh = max(vw, vh), min(vw, vh)
+    return max(ROW_CHOICES, key=lambda r: min(vw / W, vh / (HUD + r * T)) ** 2 * (HUD + r * T))
+
+
+def pick_rows():
+    """Chosen once at startup, so the map never changes under a running match. rows=19 in the page address or --rows=19
+    on the command line overrides it."""
+    args = ' '.join(sys.argv)
+    if WEB:
+        import platform
+        args = str(platform.window.location.search)
+    for r in ROW_CHOICES:
+        if f"rows={r}" in args:
+            return r
+    return best_rows(platform.window.innerWidth, platform.window.innerHeight) if WEB else ROW_CHOICES[0]
+
+
+ROWS = pick_rows()
+H = HUD + ROWS * T
+OY = (H - 720) // 2         # menus are laid out for a height of 720 and sit this much lower in a taller arena
 FPS = 120
 SOUND_FADE = 0.015          # seconds; sounds that stop abruptly click
 
@@ -1421,7 +1446,7 @@ class Arena:
                         if 1 <= c < hc and 1 <= r <= hr:
                             g[r][c] = v
 
-            for _ in range(random.randint(7, 11)):
+            for _ in range(random.randint(7, 11) + (ROWS - 17) // 2):   # as crowded in a taller arena
                 kind = random.choices(['brick', 'steel', 'water', 'bush', 'lwall'], [5, 3, 1.2, 1.5, 2])[0]
                 c, r = random.randint(1, hc - 1), random.randint(1, hr)
                 if kind == 'brick':
@@ -4652,7 +4677,7 @@ class Game:
         n = len(self.quiz.slots)
         cols = {1: 1, 2: 2, 4: 2}.get(n, 3)
         rows = (n + cols - 1) // cols
-        gap, top, bottom = 16, 95, 650
+        gap, top, bottom = 16, 95 + OY, 650 + OY
         w = min(900, (W - 40 - (cols - 1) * gap) // cols)
         h = min(420, (bottom - top - (rows - 1) * gap) // rows)
         y0 = top + (bottom - top - rows * h - (rows - 1) * gap) // 2
@@ -4671,12 +4696,12 @@ class Game:
 
     def draw_quiz(self):
         self.dim(190)
-        self.text("MATEMATIČNI ODMOR", self.font_med, (240, 210, 110), (W // 2, 52))
+        self.text("MATEMATIČNI ODMOR", self.font_med, (240, 210, 110), (W // 2, 52 + OY))
         for sl, card in zip(self.quiz.slots, self.quiz_cards()):
             self.draw_quiz_card(sl, card)
         self.text("Gor / dol: spremeni števko   •   Levo / desno: izberi mesto   •   A ali START: potrdi",
-                  self.font_hud, (190, 190, 200), (W // 2, 676), shadow=False)
-        self.text("Tipkovnica: številke 0-9, Backspace briše, Enter potrdi", self.font_tiny, (150, 150, 160), (W // 2, 704), shadow=False)
+                  self.font_hud, (190, 190, 200), (W // 2, 676 + OY), shadow=False)
+        self.text("Tipkovnica: številke 0-9, Backspace briše, Enter potrdi", self.font_tiny, (150, 150, 160), (W // 2, 704 + OY), shadow=False)
 
     def draw_quiz_card(self, sl, card):
         p = sl.player
@@ -4738,7 +4763,7 @@ class Game:
         # browsers blit text and other alpha surfaces very slowly
         bw, bh, gap = 184, 220, 15
         x0 = (W - (MAX_PLAYERS * bw + (MAX_PLAYERS - 1) * gap)) // 2
-        by = 270
+        by = 270 + OY
         joined = {p.idx: p for p in self.players}
         n_pads = sum(1 for p in self.pads.values() if p.kind in ('ctrl', 'joy'))
         labels = tuple((i, self.pads[p.pad_id].label if p.pad_id in self.pads else "?") for i, p in sorted(joined.items()))
@@ -4764,10 +4789,10 @@ class Game:
         self.arena.draw_bushes(bg, 0)
         screen, self.screen = self.screen, bg     # draw with the usual helpers, but into the cache
         self.dim(170)
-        self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 130))
-        self.text("Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200))
+        self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 130 + OY))
+        self.text("Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200 + OY))
         ammo = "na dirki neomejeno" if self.mode == 'race' else "poberi zaboje s strelivom za polnjenje"
-        self.text(f"{MAX_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236))
+        self.text(f"{MAX_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236 + OY))
         labels = dict(key[1])
         for i in range(MAX_PLAYERS):
             x = x0 + i * (bw + gap)
@@ -4781,18 +4806,18 @@ class Game:
                 self.text(labels[i], self.font_tiny, (200, 200, 200), (rect.centerx, by + 190), shadow=False)
 
         if self.mode == 'versus':
-            self.text("NAČIN:  BOJ  -  zmaga zadnji preživeli tank", self.font_small, (240, 220, 120), (W // 2, 522))
+            self.text("NAČIN:  BOJ  -  zmaga zadnji preživeli tank", self.font_small, (240, 220, 120), (W // 2, 522 + OY))
         elif self.mode == 'coop':
-            self.text("NAČIN:  SODELOVANJE  -  skupaj preživite nemrtve", self.font_small, (255, 120, 90), (W // 2, 522))
+            self.text("NAČIN:  SODELOVANJE  -  skupaj preživite nemrtve", self.font_small, (255, 120, 90), (W // 2, 522 + OY))
         elif self.mode == 'race':
-            self.text("NAČIN:  DIRKA  -  skoki, drsenje in granate, ki le odbijajo", self.font_small, (120, 210, 255), (W // 2, 522))
+            self.text("NAČIN:  DIRKA  -  skoki, drsenje in granate, ki le odbijajo", self.font_small, (120, 210, 255), (W // 2, 522 + OY))
         elif self.mode == 'santa':
-            self.text("NAČIN:  BOŽIČEK  -  en igralec je Božiček, ostali ga lovijo s tanki", self.font_small, (140, 230, 150), (W // 2, 522))
+            self.text("NAČIN:  BOŽIČEK  -  en igralec je Božiček, ostali ga lovijo s tanki", self.font_small, (140, 230, 150), (W // 2, 522 + OY))
         else:
             self.text("NAČIN:  NAGAJIVEC  -  en igralec postavlja zidove, ostali se branijo zombijev",
-                      self.font_small, (230, 150, 90), (W // 2, 522))
-        self.text("Y / TAB zamenja način", self.font_tiny, (170, 170, 175), (W // 2, 548), shadow=False)
-        self.text(f"Povezani kontrolerji: {n_pads}", self.font_tiny, (150, 150, 155), (W // 2, 568), shadow=False)
+                      self.font_small, (230, 150, 90), (W // 2, 522 + OY))
+        self.text("Y / TAB zamenja način", self.font_tiny, (170, 170, 175), (W // 2, 548 + OY), shadow=False)
+        self.text(f"Povezani kontrolerji: {n_pads}", self.font_tiny, (150, 150, 155), (W // 2, 568 + OY), shadow=False)
         if joined:
             if len(joined) > 1 or self.mode in ('coop', 'race'):
                 msg = "Pritisni START za začetek"
@@ -4800,16 +4825,16 @@ class Game:
                 msg = "Za ta način sta potrebna vsaj 2 igralca"
             else:
                 msg = "Pritisni START za vadbo (za tekmo sta potrebna vsaj 2 igralca)"
-            self.text(msg, self.font_small, (255, 255, 255), (W // 2, 590))
+            self.text(msg, self.font_small, (255, 255, 255), (W // 2, 590 + OY))
         self.text("Tipkovnica P1: WASD vožnja, Q/E merjenje, SPACE vstop+strel, F posebno, X izstop   •   P2: puščice, , . merjenje, R-CTRL vstop+strel, / posebno, DEL izstop   •   ENTER začetek",
-                  self.font_tiny, (150, 150, 155), (W // 2, 630), shadow=False)
+                  self.font_tiny, (150, 150, 155), (W // 2, 630 + OY), shadow=False)
         goal = {'versus': f"Zmaga, kdor prvi dobi {WIN_SCORE} rund", 'coop': "Val N prinese N pošasti",
                 'race': f"{RACE_LAPS} krogov, zmaga, kdor prvi dobi {RACE_WIN_SCORE} dirke",
                 'santa': f"Premagan Božiček se vrne s {SANTA_HELPERS} škrati več",
                 'builder': f"Vsak val ima {BUILDER_WAVE_GROWTH} zombija več, zidovi ne smejo blizu tankov"}[self.mode]
         quit_hint = "" if WEB else "   •   ESC izhod"
         self.text(f"{goal}   •   B izstop   •   F11 celozaslonsko{quit_hint}",
-                  self.font_hud, (150, 150, 155), (W // 2, 660), shadow=False)
+                  self.font_hud, (150, 150, 155), (W // 2, 660 + OY), shadow=False)
         self.screen = screen
         return bg
 
@@ -4819,7 +4844,7 @@ class Game:
         col = BOSS_COLORS[kind]
         dark = (8, 14, 38) if kind == 'santa' else (10, 8, 14)   # Santa laughs under a winter night sky
         bg.fill(dark)
-        cx, cy = 390, 380
+        cx, cy = 390, 380 + OY
         glow = 0.65 if kind == 'spider' else 0.45     # her legs are dark
         for r in range(520, 0, -8):    # glow behind the boss, opaque rings fading out
             k = (1 - r / 520) ** 2 * glow
@@ -4833,27 +4858,27 @@ class Game:
         font = pygame.font.Font(None, 52)
         if kind == 'santa':
             p = self.solo_player
-            self.text(f"{p.cname} BOŽIČEK ZMAGA!", self.font_med, p.color, (tx, 130), bg)
-            self.text("HO-HO-HO!", self.font_med, (255, 215, 90), (tx, 205), bg)
+            self.text(f"{p.cname} BOŽIČEK ZMAGA!", self.font_med, p.color, (tx, 130 + OY), bg)
+            self.text("HO-HO-HO!", self.font_med, (255, 215, 90), (tx, 205 + OY), bg)
         else:
-            self.text(BOSS_NAMES[kind], self.font_med, col, (tx, 150), bg)
+            self.text(BOSS_NAMES[kind], self.font_med, col, (tx, 150 + OY), bg)
         lines = random.choice(BOSS_TAUNTS[kind]).split("\n")
         for i, line in enumerate(lines):
-            y = 300 - (len(lines) - 1) * 28 + i * 56
+            y = 300 + OY - (len(lines) - 1) * 28 + i * 56
             for dx, dy, c in ((3, 3, (0, 0, 0)), (0, 0, (255, 235, 200))):
                 img = font.render(("„" if i == 0 else "") + line + ("“" if i == len(lines) - 1 else ""), True, c)
                 bg.blit(img, img.get_rect(center=(tx + dx, y + dy)))
-        self.text("TANKI SO PADLI", self.font_small, (255, 110, 90), (tx, 450), bg)
+        self.text("TANKI SO PADLI", self.font_small, (255, 110, 90), (tx, 450 + OY), bg)
         if kind == 'santa':
             n = self.wave - 1
             self.text(f"Božička ste premagali {n}-krat" if n else "Božička niste premagali niti enkrat",
-                      self.font_hud, (210, 210, 210), (tx, 490), bg)
+                      self.font_hud, (210, 210, 210), (tx, 490 + OY), bg)
             elves = sum(q.kills for q in self.players if q is not self.solo_player)
             self.text(f"Uničeni škratje: {elves}   •   uničeni tanki: {self.solo_player.kills}",
-                      self.font_hud, (210, 210, 210), (tx, 524), bg)
+                      self.font_hud, (210, 210, 210), (tx, 524 + OY), bg)
         else:
             total = sum(p.kills for p in self.players)
-            self.text(f"Dosežen val {self.wave}   •   uničenih pošasti: {total}", self.font_hud, (210, 210, 210), (tx, 490), bg)
+            self.text(f"Dosežen val {self.wave}   •   uničenih pošasti: {total}", self.font_hud, (210, 210, 210), (tx, 490 + OY), bg)
         return bg
 
     def paint_santa_scene(self, bg, cx, cy):
@@ -4861,8 +4886,8 @@ class Game:
         for _ in range(160):   # falling snow
             pygame.draw.circle(bg, (205, 215, 240), (rnd.randrange(W), rnd.randrange(H)), rnd.choice((1, 1, 2, 3)))
         blit_center(bg, make_santa_portrait(), cx, cy - 20)
-        pygame.draw.ellipse(bg, (200, 212, 235), (-400, 585, 1700, 420))   # a snowdrift he sits behind
-        pygame.draw.ellipse(bg, (236, 241, 250), (-400, 598, 1700, 420))
+        pygame.draw.ellipse(bg, (200, 212, 235), (-400, 585 + OY, 1700, 420 + OY))   # a snowdrift he sits behind
+        pygame.draw.ellipse(bg, (236, 241, 250), (-400, 598 + OY, 1700, 420 + OY))
         for (x, y), (c, r), size in zip(((cx - 205, cy + 250), (cx + 200, cy + 255), (cx - 120, cy + 280)), GIFT_LOOKS, (90, 76, 64)):
             blit_center(bg, make_gift_sprite(c, r, size), x, y)
         for kind, x, face in (('elf', 70, 1), ('gnome', 700, -1)):   # two of his helpers, grinning
@@ -4902,7 +4927,7 @@ class Game:
         if self.state == 'coopover' and self.taunt:
             self.screen.blit(self.taunt, (0, 0))
             if self.timer <= 0 and int(self.now * 2) % 2:
-                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (960, 640))
+                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (960, 640 + OY))
         elif self.state == 'lobby':
             self.draw_lobby()
         else:
