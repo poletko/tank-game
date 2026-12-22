@@ -35,6 +35,9 @@ T = 40                      # tile size
 COLS, ROWS = 32, 17
 HUD = 40                    # height of the top status bar
 FPS = 120
+AUDIO_BUFFER = 2048 if WEB else 512   # samples; in a browser sound is mixed between frames, and 512 (11 ms) ran dry: crackling
+SOUND_VOLUME = 0.6 if WEB else 1.0    # headroom, so several loud sounds at once don't clip
+SOUND_FADE = 0.015          # seconds; sounds that stop abruptly click
 
 EMPTY, BRICK, STEEL, WATER, BUSH = range(5)
 TANK_SOLID = (BRICK, STEEL, WATER)
@@ -490,10 +493,14 @@ class Sounds:
 
     def make(self, dur, fn, vol=0.5):
         buf = array('h')
-        for i in range(int(self.freq * dur)):
-            s = int(clamp(fn(i / self.freq), -1, 1) * 32767 * vol)
+        n = int(self.freq * dur)
+        fade = max(1, int(self.freq * SOUND_FADE))
+        for i in range(n):
+            s = int(clamp(fn(i / self.freq), -1, 1) * min(1.0, (n - 1 - i) / fade) * 32767 * vol)
             buf.extend((s,) * self.ch)
-        return pygame.mixer.Sound(buffer=buf.tobytes())
+        snd = pygame.mixer.Sound(buffer=buf.tobytes())
+        snd.set_volume(SOUND_VOLUME)
+        return snd
 
     def play(self, name):
         s = self.snd.get(name)
@@ -4939,8 +4946,18 @@ class Game:
             await asyncio.sleep(0)  # the browser only gets to run (and show the frame) here
 
 
+def audio_buffer():
+    """AUDIO_BUFFER, or in a browser the size in the address (?audio=4096), to compare sizes on a real device."""
+    if WEB:
+        import platform
+        for size in (512, 1024, 2048, 4096):
+            if f"audio={size}" in str(platform.window.location.search):
+                return size
+    return AUDIO_BUFFER
+
+
 async def main():
-    pygame.mixer.pre_init(22050, -16, 2, 512)
+    pygame.mixer.pre_init(22050, -16, 2, audio_buffer())
     pygame.init()
     if sdl_ctrl:
         sdl_ctrl.init()
