@@ -38,8 +38,8 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 6. **`Arena`:** grid (`EMPTY, BRICK, STEEL, WATER, BUSH`), symmetric random map `generate()` with a
    connectivity check, tank-vs-wall collision. Rendering layers:
    - `static`: floor, steel and baked shadows; rebuilt each round.
-   - `ground`: a cache of `static` plus bricks and the vignette. Set `arena.ground = None` whenever a
-     brick changes so it gets rebuilt.
+   - `ground`: a cache of `static` plus bricks and the vignette. Call `arena.brick_changed(c, r)` when one brick changes;
+     it repaints just that tile. A whole rebuild (`arena.ground = None`) freezes a browser for a moment.
    - `decal()`: permanent marks (treads, scorch, wrecks). It paints into both `static` and `ground`.
    - Each frame: animated water, then (in `Game`) tanks, bullets, particles, then bushes on top.
 7. **Entities:** `Player` (color, score, sprites, `pad_id`), `Tank`, `Bullet`.

@@ -1599,21 +1599,35 @@ class Arena:
             py = y + math.sin(a + math.pi / 2) * 12 * side
             self.decal(self.tread_dot, px, py)
 
-    def build_ground(self):
-        gr = self.static.copy()
+    def build_ground(self, area=None, tiles=None):
+        """Bake floor, bricks and vignette into `ground`; with `area`, repaint only that rect from the (cols, rows) in `tiles`."""
+        if area:
+            gr = self.ground
+            gr.set_clip(area)
+            gr.blit(self.static, area, area)
+        else:
+            gr = self.static.copy()
+        cols, rows = tiles or (range(COLS), range(ROWS))
         g = self.grid
-        for r in range(ROWS):
-            for c in range(COLS):
+        for r in rows:
+            for c in cols:
                 if g[r][c] == BRICK and g[r][c + 1] != STEEL and g[r + 1][c] != STEEL:
                     gr.blit(self.shadow, (c * T + 6, HUD + r * T + 6))
-        for r in range(ROWS):
-            for c in range(COLS):
+        for r in rows:
+            for c in cols:
                 if g[r][c] == BRICK:
                     gr.blit(self.brick_tiles[self.brick_hp[(c, r)] - 1], (c * T, HUD + r * T))
         gr.blit(self.vignette, (0, HUD))
         if not self.sway:   # after the vignette, like bushes drawn each frame
             self.draw_bushes(gr, 0, None)
+        gr.set_clip(None)
         self.ground = gr
+
+    def brick_changed(self, c, r):
+        """Repaint one tile and its shadow. A whole rebuild freezes a browser for a few frames on every brick hit."""
+        if self.ground:
+            self.build_ground(pygame.Rect(c * T, HUD + r * T, T + 6, T + 6),   # shadows fall 6 px right and down
+                              (range(max(0, c - 1), min(COLS, c + 2)), range(max(0, r - 1), min(ROWS, r + 2))))
 
     def draw_ground(self, dst, now):
         if self.ground is None:
@@ -2824,10 +2838,11 @@ class Game:
 
     def damage_brick(self, c, r):
         self.arena.brick_hp[(c, r)] -= 1
-        self.arena.ground = None
-        x, y = tile_center(c, r)
         if self.arena.brick_hp[(c, r)] <= 0:
             self.arena.grid[r][c] = EMPTY
+        self.arena.brick_changed(c, r)
+        x, y = tile_center(c, r)
+        if self.arena.grid[r][c] == EMPTY:
             for _ in range(14):
                 a = random.uniform(0, math.tau)
                 sp = random.uniform(40, 160)
@@ -3621,7 +3636,7 @@ class Game:
     def build(self, c, r):
         self.arena.grid[r][c] = BRICK
         self.arena.brick_hp[(c, r)] = BRICK_HP
-        self.arena.ground = None
+        self.arena.brick_changed(c, r)
         self.flow = None
         self.built[(c, r)] = BUILDER_BRICK_LIFE
         self.place_cd = BUILDER_PLACE_CD
@@ -3637,7 +3652,7 @@ class Game:
             return
         self.arena.grid[r][c] = EMPTY
         self.arena.brick_hp.pop((c, r), None)
-        self.arena.ground = None
+        self.arena.brick_changed(c, r)
         self.flow = None
         x, y = tile_center(c, r)
         for _ in range(10):

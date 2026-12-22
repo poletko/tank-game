@@ -814,6 +814,24 @@ for n in (1, 2, 3, 4, 5):   # the card layout for fewer players
     g.draw()
 g.quiz = None
 
+# ---- repainting one brick gives exactly the picture a whole rebuild would
+for sway in (True, False):
+    a = tanks.Arena()
+    a.sway = sway
+    for _ in range(12):
+        a.generate()
+        a.build_ground()
+        bricks = list(a.brick_hp)
+        for c, r in random.sample(bricks, min(12, len(bricks))):
+            a.brick_hp[(c, r)] -= 1
+            if a.brick_hp[(c, r)] <= 0 or random.random() < 0.5:
+                a.grid[r][c] = tanks.EMPTY
+            a.brick_changed(c, r)
+        part = pygame.image.tobytes(a.ground, "RGB")
+        a.build_ground()
+        assert part == pygame.image.tobytes(a.ground, "RGB"), "partial brick repaint differs from a rebuild"
+print("brick repaint ok")
+
 # ---- browser drawing path: bushes baked into the ground still hide what's under them, decals included
 g.to_lobby()
 g.mode = "versus"
