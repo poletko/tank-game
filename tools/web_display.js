@@ -46,7 +46,15 @@
     const note = text => { if (problems.length < 6) problems.push(String(text).slice(0, 300)); };
     window.addEventListener('error', e => note(e.message || `could not load ${e.target && (e.target.src || e.target.href)}`), true);
     window.addEventListener('unhandledrejection', e => note(e.reason));
-    window.addEventListener('pointerdown', () => { clicked = clicked || performance.now(); }, true);
+
+    // Pygbag waits for a "click" before starting, but Safari on an iPad sends none for a tap on a plain label, and
+    // ignores one made while still loading. Any touch, click or key counts here, and is passed on once pygbag is ready.
+    const touched = () => { clicked = clicked || performance.now(); };
+    for (const name of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(name, touched, true);
+    const starter = setInterval(() => {
+        if (started) clearInterval(starter);
+        else if (clicked && window.MM && !window.MM.UME) window.MM.UME = 1;
+    }, 100);
 
     const report = document.createElement('pre');
     report.id = 'startreport';
