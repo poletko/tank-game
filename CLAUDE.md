@@ -173,6 +173,12 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 - To test locally: `pip install pygbag`, copy `tanks.py` to `somedir/main.py`, run `python -m pygbag somedir`
   and open http://localhost:8000. Python output goes to the page's built-in terminal, not the JS console.
 
+## V2 web page (tools/)
+- `python tools/web_build.py` builds the V2 browser version and adds two scripts to pygbag's page. `web_display.js` fits
+  the picture without distortion (pygbag can measure its 1x1 placeholder) and reports a failed start; `?info=1` shows
+  sizes, frame rate and sound state. `web_sound.js` plays sounds with Web Audio: pygame's mixer goes through a
+  ScriptProcessorNode on the game's thread and crackles in Safari. `Sounds` uses it when the page has it, else the mixer.
+
 ## Conventions
 - Keep it a single file with no dependencies beyond pygame and no external assets.
 - All on-screen text is in Slovenian (the user asked for it). Keep new text Slovenian, and check it fits: it's

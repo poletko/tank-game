@@ -15,6 +15,7 @@ Every 3 minutes of play a math break with 3 questions (Slovenian, end of 4th gra
 between rounds or waves. Stick/D-pad up/down changes a digit, left/right picks the digit, A or START answers.
 """
 import asyncio
+import base64
 import heapq
 import math
 import random
@@ -35,8 +36,6 @@ T = 40                      # tile size
 COLS, ROWS = 32, 17
 HUD = 40                    # height of the top status bar
 FPS = 120
-AUDIO_BUFFER = 2048 if WEB else 512   # samples; in a browser sound is mixed between frames, and 512 (11 ms) ran dry: crackling
-SOUND_VOLUME = 0.6 if WEB else 1.0    # headroom, so several loud sounds at once don't clip
 SOUND_FADE = 0.015          # seconds; sounds that stop abruptly click
 
 EMPTY, BRICK, STEEL, WATER, BUSH = range(5)
@@ -421,15 +420,30 @@ class Quiz:
 
 # ---------------------------------------------------------------- sound
 
+def web_sound():
+    """The page's sound player (tools/web_sound.js), or None on the desktop or in a page without it."""
+    if not WEB:
+        return None
+    try:
+        import platform
+        return platform.window if platform.window.tankSoundPlay else None
+    except Exception:
+        return None
+
+
 class Sounds:
     """Tiny procedural sound bank, so the game needs no asset files."""
 
     def __init__(self):
         self.snd = {}
-        init = pygame.mixer.get_init()
-        if not init or init[1] != -16:
-            return
-        self.freq, _, self.ch = init
+        self.web = web_sound()
+        if self.web:
+            self.freq, self.ch = 22050, 1
+        else:
+            init = pygame.mixer.get_init()
+            if not init or init[1] != -16:
+                return
+            self.freq, _, self.ch = init
         tau = 2 * math.pi
         e = math.exp
 
@@ -490,6 +504,9 @@ class Sounds:
         def bell(t, f):
             return (math.sin(tau * f * t) + 0.5 * math.sin(tau * f * 2.76 * t)) * e(-t * 9) if t > 0 else 0.0
         self.snd['jingle'] = self.make(0.5, lambda t: bell(t, 1319) * 0.6 + bell(t - 0.09, 1568) * 0.5 + bell(t - 0.18, 1760) * 0.4, 0.2)
+        if self.web:
+            for name, data in self.snd.items():
+                self.web.tankSoundLoad(name, self.freq, data)
 
     def make(self, dur, fn, vol=0.5):
         buf = array('h')
@@ -498,13 +515,17 @@ class Sounds:
         for i in range(n):
             s = int(clamp(fn(i / self.freq), -1, 1) * min(1.0, (n - 1 - i) / fade) * 32767 * vol)
             buf.extend((s,) * self.ch)
-        snd = pygame.mixer.Sound(buffer=buf.tobytes())
-        snd.set_volume(SOUND_VOLUME)
-        return snd
+        if self.web:
+            return base64.b64encode(buf.tobytes()).decode()
+        return pygame.mixer.Sound(buffer=buf.tobytes())
 
     def play(self, name):
         s = self.snd.get(name)
-        if s:
+        if not s:
+            return
+        if self.web:
+            self.web.tankSoundPlay(name)
+        else:
             s.play()
 
 
@@ -4946,19 +4967,11 @@ class Game:
             await asyncio.sleep(0)  # the browser only gets to run (and show the frame) here
 
 
-def audio_buffer():
-    """AUDIO_BUFFER, or in a browser the size in the address (?audio=4096), to compare sizes on a real device."""
-    if WEB:
-        import platform
-        for size in (512, 1024, 2048, 4096):
-            if f"audio={size}" in str(platform.window.location.search):
-                return size
-    return AUDIO_BUFFER
-
-
 async def main():
-    pygame.mixer.pre_init(22050, -16, 2, audio_buffer())
+    pygame.mixer.pre_init(22050, -16, 2, 512)
     pygame.init()
+    if web_sound():
+        pygame.mixer.quit()     # it would keep feeding the browser silence
     if sdl_ctrl:
         sdl_ctrl.init()
     game = Game(fullscreen='--windowed' not in sys.argv and not WEB)
