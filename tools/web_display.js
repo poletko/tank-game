@@ -1,21 +1,29 @@
-// Fits the game picture to the browser window without ever stretching it.
+// Fits the game picture to the browser window without ever stretching or zooming it, and explains a failed start.
 //
 // Pygbag's own sizing reads the canvas shape while the canvas may still be its 1x1 placeholder, so the game can load
 // squashed into a square. tools/web_build.py switches that sizing off (user_canvas_managed) and uses this instead:
 // it waits for a real canvas size and measures again whenever the canvas, window or orientation changes.
 // Open the page with ?info=1 to see the measured sizes and frame rate.
 (() => {
+    const BUILD = '@BUILD@';
     const canvas = document.getElementById('canvas');
-    let shown = '';
+    const problems = [];
+    let shown = 'no picture yet', started = false, clicked = 0;
+
+    // window.innerWidth shrinks when an iPad page is zoomed; a fixed full-size element keeps the unzoomed size
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none';
+    document.body.append(probe);
 
     function fit() {
         const cw = canvas.width, ch = canvas.height;
         if (cw < 2 || ch < 2) return;       // still the placeholder
-        const vw = window.innerWidth, vh = window.innerHeight;
+        started = true;
+        const vw = probe.offsetWidth, vh = probe.offsetHeight;
         const k = Math.min(vw / cw, vh / ch);
         const w = Math.round(cw * k), h = Math.round(ch * k);
         Object.assign(canvas.style, {
-            position: 'absolute', margin: '0', right: 'auto', bottom: 'auto',
+            position: 'fixed', margin: '0', right: 'auto', bottom: 'auto',
             left: Math.floor((vw - w) / 2) + 'px', top: Math.floor((vh - h) / 2) + 'px',
             width: w + 'px', height: h + 'px',
         });
@@ -29,6 +37,35 @@
     window.addEventListener('pageshow', fit);
     fit();
 
+    // pinching must not zoom the page during a game (Safari ignores user-scalable=no)
+    for (const name of ['gesturestart', 'gesturechange'])
+        document.addEventListener(name, e => e.preventDefault(), {passive: false});
+
+    // ---- when the game does not start, say why instead of leaving a black page
+
+    const note = text => { if (problems.length < 6) problems.push(String(text).slice(0, 300)); };
+    window.addEventListener('error', e => note(e.message || `could not load ${e.target && (e.target.src || e.target.href)}`), true);
+    window.addEventListener('unhandledrejection', e => note(e.reason));
+    window.addEventListener('pointerdown', () => { clicked = clicked || performance.now(); }, true);
+
+    const report = document.createElement('pre');
+    report.id = 'startreport';
+    report.style.cssText = 'display:none;position:fixed;left:5%;top:5%;width:90%;max-height:85%;overflow:auto;z-index:1000001;'
+        + 'margin:0;padding:16px;box-sizing:border-box;white-space:pre-wrap;font:14px monospace;color:#fff;background:#402020;'
+        + 'user-select:text;-webkit-user-select:text';
+    document.body.append(report);
+    setInterval(() => {
+        if (started) { report.style.display = 'none'; return; }
+        if (!clicked || performance.now() - clicked < 15000) return;
+        const rows = document.querySelectorAll('#terminal .xterm-rows > div');
+        const lines = [...rows].map(r => r.textContent.trimEnd()).filter(Boolean).slice(-30);
+        report.textContent = ['The game has not started. Please send a screenshot of this page.', '',
+            `build ${BUILD}`, navigator.userAgent,
+            `window ${probe.offsetWidth} x ${probe.offsetHeight}   canvas ${canvas.width} x ${canvas.height}   density ${window.devicePixelRatio}`,
+            '', 'Errors:', ...(problems.length ? problems : ['none reported']), '', 'Game log:', ...lines].join('\n');
+        report.style.display = 'block';
+    }, 1000);
+
     if (new URLSearchParams(location.search).get('info') === '1') {
         const box = document.createElement('div');
         box.id = 'displayinfo';
@@ -39,7 +76,7 @@
         const tick = now => {
             frames++;
             if (now - since >= 1000) {
-                box.textContent = `${shown}   ${Math.round(frames * 1000 / (now - since))} fps`;
+                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps`;
                 frames = 0;
                 since = now;
             }
