@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Build the V2 browser version into web/tankarena/build/web.
+
+Needs: pip install pygame==2.6.1 pygbag==0.9.3
+Runs the normal pygbag build of tanks.py, then replaces pygbag's canvas sizing with tools/web_display.js.
+Stops with an error if the pygbag page no longer looks as expected, rather than producing a half-patched build.
+"""
+import pathlib
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+APP = ROOT / 'web' / 'tankarena'
+TITLE = "Tank Arena V2 - iPad Pro Edition"
+
+STYLE = """<style>
+        html, body { background: #000 !important; overflow: hidden; height: 100%; }
+        canvas.emscripten { touch-action: none; outline: none; }
+    </style>
+</head>"""
+
+
+def patch(html, script):
+    def swap(old, new):
+        nonlocal html
+        if html.count(old) != 1:
+            sys.exit(f"pygbag page changed: expected exactly one {old!r}, found {html.count(old)}")
+        html = html.replace(old, new)
+
+    swap('user_canvas_managed : 0', 'user_canvas_managed : 1')
+    swap('<meta name="viewport" content="height=device-height, initial-scale=1.0">', '')
+    swap('</head>', STYLE)
+    swap('</body>', f'<script>\n{script}</script>\n</body>')
+    return html
+
+
+def main():
+    shutil.rmtree(APP, ignore_errors=True)
+    APP.mkdir(parents=True)
+    shutil.copy(ROOT / 'tanks.py', APP / 'main.py')
+    subprocess.run([sys.executable, '-m', 'pygbag', '--build', '--title', TITLE, str(APP)], check=True)
+    page = APP / 'build' / 'web' / 'index.html'
+    script = (ROOT / 'tools' / 'web_display.js').read_text(encoding='utf-8')
+    page.write_text(patch(page.read_text(encoding='utf-8'), script), encoding='utf-8')
+    print(f"Built {page.parent}")
+
+
+if __name__ == '__main__':
+    main()
