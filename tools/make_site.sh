@@ -8,7 +8,7 @@ mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 sums() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }     # Linux, Mac
 seal() { (cd "$1" && rm -f SHA256SUMS && find . -type f | sort | while read -r f; do sums "$f"; done > /tmp/sums.$$ && mv /tmp/sums.$$ SHA256SUMS); }
 for v in v2 v3; do
-    T=$(mktemp -d); git worktree add -q --detach "$T/w" "dev-$v"
+    git worktree prune; T=$(mktemp -d); git worktree add -q --detach "$T/w" "dev-$v"
     "$PYTHON" "$T/w/tools/web_build.py" > "$T/log" 2>&1 || { cat "$T/log"; exit 1; }
     rm -rf "${OUT:?}/$v"; cp -R "$T/w/web/tankarena/build/web" "$OUT/$v"; seal "$OUT/$v"
     git worktree remove --force "$T/w"; rm -rf "$T"
