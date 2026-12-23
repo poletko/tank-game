@@ -1,4 +1,5 @@
-// Touch controls: a stick wherever the left thumb lands, and fire on the right half, which aims when dragged. tanks.py says what
+// Touch controls: a stick at the lower left and fire at the lower right, which aims when dragged. Both stay in place (the user asked
+// for this); a finger may land a little beside them. tanks.py says what
 // is needed at the moment (tankTouchMode) and collects the state every frame (tankTouchTake). Nothing shows until a finger is used.
 (() => {
     let used = false, mode = '', drive = null, fire = null, latch = '', events = [];
@@ -38,10 +39,10 @@
     const circle = (el, x, y, r) => Object.assign(el.style, {left: x - r + 'px', top: y - r + 'px', width: 2 * r + 'px', height: 2 * r + 'px'});
 
     function show(name, s) {        // s: the finger's {x0, y0, x, y}, or null at rest
-        const p = s || {x0: rest[name].x, y0: rest[name].y, x: rest[name].x, y: rest[name].y};
-        const dx = p.x - p.x0, dy = p.y - p.y0, d = Math.hypot(dx, dy) || 1, k = Math.min(1, R / d);
-        circle($(`[data-r=${name}]`), p.x0, p.y0, R);
-        circle($(`[data-k=${name}]`), p.x0 + dx * k, p.y0 + dy * k, R * (name === 'fire' ? .62 : .45));
+        const {x, y} = rest[name], dx = s ? s.x - s.x0 : 0, dy = s ? s.y - s.y0 : 0;
+        const size = R * (name === 'fire' ? .62 : .45), k = (R - size) / Math.max(R, Math.hypot(dx, dy));   // the knob stays inside
+        circle($(`[data-r=${name}]`), x, y, R);
+        circle($(`[data-k=${name}]`), x + dx * k, y + dy * k, size);
         $(`[data-k=${name}]`).classList.toggle('on', !!s);
         $(`[data-r=${name}]`).style.opacity = $(`[data-k=${name}]`).style.opacity = s ? 1 : .6;
     }
@@ -50,6 +51,7 @@
         if (!w) return;
         R = Math.max(42, Math.min(80, Math.min(w, h) * .14));
         rest = {drive: {x: R * 1.5, y: h - R * 1.6}, fire: {x: w - R * 1.5, y: h - R * 1.6}};
+        if (drive) Object.assign(drive, {x0: rest.drive.x, y0: rest.drive.y});
         show('drive', drive);
         show('fire', fire);
         circle(special, w - R * 1.2, h - R * 3.7, R * .66);
@@ -85,8 +87,16 @@
     box.addEventListener('pointerdown', e => {
         const at = {id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY};
         const zone = e.target.dataset.z, button = e.target.dataset.b, digit = e.target.dataset.d;
-        if (zone === 'drive' && !drive) { drive = at; show('drive', drive); }
-        else if (zone === 'fire' && !fire) { fire = at; latch += 'f'; show('fire', fire); }
+        const near = zone && Math.hypot(at.x - rest[zone].x, at.y - rest[zone].y) < R * 2;
+        if (zone === 'drive' && !drive && near) {       // the direction is seen from the middle of the stick
+            drive = {...at, x0: rest.drive.x, y0: rest.drive.y};
+            show('drive', drive);
+        }
+        else if (zone === 'fire' && !fire && near) {    // aiming starts where the finger landed, so a tap off the middle doesn't aim
+            fire = at;
+            latch += 'f';
+            show('fire', fire);
+        }
         else if (button === 'special') { held.set(e.pointerId, 1); latch += 's'; special.classList.add('on'); }
         else if (button) events.push(button);
         else if (digit) {
@@ -102,11 +112,6 @@
         if (!s) return;
         s.x = e.clientX;
         s.y = e.clientY;
-        const dx = s.x - s.x0, dy = s.y - s.y0, d = Math.hypot(dx, dy);
-        if (d > R * 1.3) {          // the stick follows a finger that goes further, so turning back works at once
-            s.x0 = s.x - dx / d * R * 1.3;
-            s.y0 = s.y - dy / d * R * 1.3;
-        }
         show(s === drive ? 'drive' : 'fire', s);
     }, true);
     for (const name of ['pointerup', 'pointercancel'])

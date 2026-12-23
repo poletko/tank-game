@@ -5515,7 +5515,7 @@ class Game:
         self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 122 + OY))
         self.text(EDITION, self.font_hud, (200, 200, 205), (W // 2, 170 + OY))
         touch = 'touch' in self.pads
-        self.text("Leva stran zaslona: vožnja   •   Desna stran: strel, povleci za svoje merjenje" if touch else
+        self.text("Palica levo: vožnja   •   Rdeči gumb: strel, povleci ga za svoje merjenje" if touch else
                   "Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200 + OY))
         ammo = "na dirki neomejeno" if self.mode == 'race' else f"vsak zaboj doda {CRATE_AMMO[0]} ali {CRATE_AMMO[1]}, največ {MAX_AMMO}"
         self.text(f"{START_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236 + OY))

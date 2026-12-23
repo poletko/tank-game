@@ -35,7 +35,7 @@ F11 toggles fullscreen. ESC returns to the lobby, or quits from the lobby.
 
 ## Rules
 - Each tank has 3 HP. The last tank standing wins the round, and the first to 5 round wins takes the match. With 5-6 players the extra tanks spawn at the middle of the left and right edges.
-- On an iPhone or iPad (V3, browser): left side of the screen drives, right side fires; drag on the right to aim yourself.
+- On an iPhone or iPad (V3, browser): the stick at the lower left drives, the red button fires; drag it to aim yourself.
 - Bricks break after 2 hits. Shells bounce once off steel, so they can hit you on the rebound. Water blocks tanks but not shells. Bushes half hide tanks.
 - Each tank starts with 12 shells. Two ammo crates appear together at random spots for 8 s (they blink near the end, and a ring shows the time left). Driving over one adds 10 or 12 (at random) to what you have, up to 24. Once both are picked up or gone, the next two appear 6 s later.
 - Each round gets a new random map with 4-way symmetry.
