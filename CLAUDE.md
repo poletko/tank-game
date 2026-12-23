@@ -193,7 +193,8 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 - V3 auto-aim: `turn_turret` (the player's own aiming wins for `AUTO_AIM_MANUAL` s) and `pick_target` (nearest enemy, clear
   shots first; in versus, bushes hide). Switched in the settings for all tanks; the smoke test turns it off for its aimed runs.
 - V3 music: `tools/web_music.js` plays the files in `/music/` beside the game folder (names starting with lobby, battle or race
-  only there), else three built-in tunes. `Game.wanted_music` decides what fits the moment. The desktop version has no music.
+  only there), else `tools/tunes/*.mp3`. `Game.wanted_music` decides what fits the moment. It must stop when the page isn't
+  drawn, and never compute sound on the device: rendering tunes there halved the frame rate. The desktop version has no music.
 - Full screen in a browser: the game draws the button (`full_button`) and tells the page its place; `web_display.js` answers the
   click or touch itself, since browsers refuse a request that comes later. Hidden in a home-screen app, which is full screen.
 - Slow frames: `advance()` splits a long frame into several `update()` calls, so the game never runs in slow motion; key presses

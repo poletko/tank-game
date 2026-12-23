@@ -38,6 +38,8 @@
         if (!ctx) return;
         if (document.hidden) ctx.suspend().catch(() => {}); else wake();
     });
+    window.addEventListener('pagehide', () => { if (ctx) ctx.suspend().catch(() => {}); });
+    window.addEventListener('pageshow', () => { if (ctx) wake(); });
     window.tankAudio = context;             // for web_music.js
 
     window.tankSoundLoad = (name, rate, data) => {

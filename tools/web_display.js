@@ -174,6 +174,8 @@
     }, 1000);
 
     if (new URLSearchParams(location.search).get('info') === '1') {
+        let work = '';
+        window.tankWork = (game, flip) => { work = `game ${game.toFixed(1)} + show ${flip.toFixed(1)} ms`; };   // from tanks.py, per frame
         const box = document.createElement('div');
         box.id = 'displayinfo';
         box.style.cssText = 'position:fixed;left:0;bottom:0;z-index:1000000;padding:4px 8px;pointer-events:none;'
@@ -185,7 +187,7 @@
             worst = Math.max(worst, now - last);
             last = now;
             if (now - since >= 1000) {
-                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps (longest ${Math.round(worst)} ms)   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   music ${window.tankMusicInfo ? window.tankMusicInfo() : 'none'}   key ${lastKey || 'none yet'}`;
+                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps (longest ${Math.round(worst)} ms, ${work})   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   music ${window.tankMusicInfo ? window.tankMusicInfo() : 'none'}   key ${lastKey || 'none yet'}`;
                 frames = worst = 0;
                 since = now;
             }

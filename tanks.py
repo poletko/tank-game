@@ -22,6 +22,7 @@ import math
 import os
 import random
 import sys
+import time
 from array import array
 
 import pygame
@@ -5618,7 +5619,9 @@ class Game:
     async def run(self):
         added = {pygame.JOYDEVICEADDED, getattr(pygame, 'CONTROLLERDEVICEADDED', -1)}
         removed = {pygame.JOYDEVICEREMOVED, getattr(pygame, 'CONTROLLERDEVICEREMOVED', -1)}
+        measure, spent = web_page('tankWork'), [0.0, 0.0, 0]
         while True:
+            begun = time.perf_counter()
             # in a browser the frame rate comes from the display refresh; ticking with a limit would wait a second frame
             dt = min(self.clock.tick(0 if WEB else FPS) / 1000.0, MAX_FRAME)
             self.typed_digit = False
@@ -5666,7 +5669,15 @@ class Game:
             self.tell_full_button()
             self.sounds.music(*self.wanted_music())
             self.draw()
+            drawn = time.perf_counter()
             pygame.display.flip()
+            if measure:     # ?info=1: where the time of a frame goes
+                spent[0] += drawn - begun
+                spent[1] += time.perf_counter() - drawn
+                spent[2] += 1
+                if spent[2] == 60:
+                    measure.tankWork(spent[0] / 0.06, spent[1] / 0.06)
+                    spent = [0.0, 0.0, 0]
             await asyncio.sleep(0)  # the browser only gets to run (and show the frame) here
 
 
