@@ -837,25 +837,46 @@ for sway in (True, False):
         assert part == pygame.image.tobytes(a.ground, "RGB"), "partial brick repaint differs from a rebuild"
 print("brick repaint ok")
 
-# ---- browser drawing path: bushes baked into the ground still hide what's under them, decals included
-g.to_lobby()
-g.mode = "versus"
-g.start_match()
-while not any(tanks.BUSH in row for row in g.arena.grid):   # now and then a random map has none
-    g.arena.generate()
-g.arena.sway = False
-g.arena.ground = None
-bushes = [(c, r) for r in range(tanks.ROWS) for c in range(tanks.COLS) if g.arena.grid[r][c] == tanks.BUSH]
-assert bushes, "this map has no bushes to test"
-cx, cy = tanks.tile_center(*bushes[0])
-g.draw()
-bare = g.world.get_at((int(cx), int(cy)))
-t = g.players[0].tank
-t.x, t.y, t.invuln = cx, cy, 0
-g.arena.decal(g.arena.scorch[34], cx, cy)
-g.draw()
-hidden = g.world.get_at((int(cx), int(cy)))
-assert max(abs(a - b) for a, b in zip(hidden[:3], bare[:3])) < 24, "a tank or decal shows through a baked bush"
+# ---- bushes: solid as ever, decals stay hidden under them, but a tank shows through
+for sway in (True, False):
+    g.to_lobby()
+    g.mode = "versus"
+    g.start_match()
+    while not any(tanks.BUSH in row for row in g.arena.grid):   # now and then a random map has none
+        g.arena.generate()
+    g.arena.sway = sway
+    g.arena.ground = None
+    bushes = [(c, r) for r in range(tanks.ROWS) for c in range(tanks.COLS) if g.arena.grid[r][c] == tanks.BUSH]
+    cx, cy = (int(v) for v in tanks.tile_center(*bushes[0]))
+    t = g.players[0].tank
+    for p in g.players:
+        p.tank.x, p.tank.y, p.tank.invuln = -500, -500, 0
+    g.crates, g.packet, g.shake, g.now = [], None, 0, 0.0
+    area = pygame.Rect(cx - 60, max(tanks.HUD, cy - 60), 120, 120).clip(g.world.get_rect())
+
+    def look(near=()):
+        """The world around the bush, with nothing there but its cover."""
+        g.draw_arena_world(g.world)
+        if near:
+            g.arena.cover_bushes(g.world, g.now, near)
+        return [g.world.get_at((x, y))[:3] for y in range(area.y, area.bottom, 3) for x in range(area.x, area.right, 3)]
+
+    def differ(a, b):
+        return max(max(abs(i - j) for i, j in zip(p, q)) for p, q in zip(a, b))
+
+    bare = look()
+    if not sway:
+        assert differ(bare, look([(cx, cy)])) < 40, "the cover must not change the look of the bushes"
+        clean = g.arena.ground.get_at((cx, cy))[:3]
+        g.arena.decal(g.arena.scorch[34], cx, cy)
+        assert differ([g.arena.ground.get_at((cx, cy))[:3]], [clean]) < 24, "a decal shows through a bush"
+    look()
+    before = g.world.get_at((cx, cy))[:3]
+    t.x, t.y = cx, cy
+    look()
+    assert differ([g.world.get_at((cx, cy))[:3]], [before]) > 12, "a tank must show through a bush"
+    if shots:
+        pygame.image.save(g.world, os.path.join(shots, f"bush_{'sway' if sway else 'web'}.png"))
 g.arena.sway = True
 g.arena.ground = None
 print("browser drawing path ok")
@@ -1016,10 +1037,15 @@ click("auto_aim")
 click("mute")
 assert st.loudness() == st.music_loudness() == 0
 click("mute")
-reached = {g.menu.focus}
-for _ in range(400):                   # arrows alone reach everything
-    g.menu.key(random.choice((pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT)))
-    reached.add(g.menu.focus)
+reached, todo = {g.menu.focus}, [g.menu.focus]
+while todo:                            # arrows alone reach everything
+    start = todo.pop()
+    for key in (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT):
+        g.menu.focus = start
+        g.menu.key(key)
+        if g.menu.focus not in reached:
+            reached.add(g.menu.focus)
+            todo.append(g.menu.focus)
 assert reached == set(g.menu.items), set(g.menu.items) - reached
 g.menu.focus = "back"
 g.menu.key(pygame.K_RETURN)            # closing with Enter must not also start the match

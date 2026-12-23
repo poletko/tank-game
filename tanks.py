@@ -92,6 +92,7 @@ TANK_HP = 3
 BRICK_HP = 2
 WIN_SCORE = 5
 MAX_AMMO = 10
+BUSH_COVER = 0.5            # how much of a tank a bush hides, 0 to 1
 CRATE_COUNT = 2             # ammo crates that appear together
 CRATE_APART = 8 * T         # and at least this far from each other, if there is room
 CRATE_LIFE = 8.0
@@ -1285,6 +1286,13 @@ def make_steel_tile():
     return s.convert()
 
 
+def faded(img, k):
+    """A copy of a sprite with its opacity multiplied by k."""
+    img = img.copy()
+    img.fill((255, 255, 255, round(255 * k)), special_flags=pygame.BLEND_RGBA_MULT)
+    return img
+
+
 def make_bush_tile(seed):
     rnd = random.Random(seed)
     s = pygame.Surface((T + 12, T + 12), pygame.SRCALPHA)
@@ -1453,6 +1461,8 @@ class Arena:
         self.brick_tiles = [make_brick_tile(True), make_brick_tile(False)]
         self.steel_tile = make_steel_tile()
         self.bush_tiles = [make_bush_tile(i) for i in range(3)]
+        self.bush_cover = None      # (layer, cells): see cover_bushes
+        self.cover_tiles = [faded(b, BUSH_COVER) for b in self.bush_tiles]
         self.tread_dot = pygame.Surface((4, 4), pygame.SRCALPHA)
         self.tread_dot.fill((25, 25, 20, 45))
         self.shadow = pygame.Surface((T, T), pygame.SRCALPHA)
@@ -1471,6 +1481,7 @@ class Arena:
         self.generate()
 
     def generate(self):
+        self.bush_cover = None
         hc, hr = COLS // 2, ROWS // 2
         for _ in range(500):
             g = [[EMPTY] * COLS for _ in range(ROWS)]
@@ -1681,19 +1692,38 @@ class Arena:
                     if math.sin(now * 3 + c * 2.3 + r * 1.7) > 0.93:   # glint
                         pygame.draw.circle(dst, (200, 230, 255), (x + 12 + (c * 7) % 16, y + 10 + (r * 5) % 18), 2)
 
-    def draw_bushes(self, dst, now, near=None, reach=30):
-        """Draw bushes; without sway, only those within `reach` of a point in `near` (all of them when it's None)."""
-        if not self.sway and near is not None:
-            cells = {(int(x // T) + dc, int((y - HUD) // T) + dr) for x, y in near
-                     for dc in range(-1 - int(reach // T), 2 + int(reach // T))
-                     for dr in range(-1 - int(reach // T), 2 + int(reach // T))}
-        else:
-            cells = None
+    def bush_cells(self, near, reach):
+        return {(int(x // T) + dc, int((y - HUD) // T) + dr) for x, y in near
+                for dc in range(-1 - int(reach // T), 2 + int(reach // T))
+                for dr in range(-1 - int(reach // T), 2 + int(reach // T))}
+
+    def draw_bushes(self, dst, now, near=None, reach=30, tiles=None):
+        """Draw bushes; with `near`, only those within `reach` of one of its points."""
+        cells = None if near is None else self.bush_cells(near, reach)
         for r in range(ROWS):
             for c in range(COLS):
                 if self.grid[r][c] == BUSH and (cells is None or (c, r) in cells):
                     sway = math.sin(now * 1.6 + c * 0.8 + r * 0.5) * 1.2 if self.sway else 0
-                    dst.blit(self.bush_tiles[(c * 7 + r * 13) % 3], (c * T - 6 + sway, HUD + r * T - 6))
+                    dst.blit((tiles or self.bush_tiles)[(c * 7 + r * 13) % 3], (c * T - 6 + sway, HUD + r * T - 6))
+
+    def cover_bushes(self, dst, now, near):
+        """Bushes over whatever is at the points in `near`, see-through. Solid bushes are already below, so the bushes
+        themselves look the same and only things between the two layers shimmer through."""
+        if self.sway:
+            self.draw_bushes(dst, now, near, tiles=self.cover_tiles)
+            return
+        if self.bush_cover is None:     # a new map
+            # one layer for all, cut into cells below: overlapping sprites would cover twice where they meet
+            layer = pygame.Surface((W, H), pygame.SRCALPHA)
+            self.draw_bushes(layer, 0)
+            bushes = {(c, r) for r in range(ROWS) for c in range(COLS) if self.grid[r][c] == BUSH}
+            leafy = {(c, r) for r in range(ROWS) for c in range(COLS)     # leaves stick out a little into the next tile
+                     if any((c + dc, r + dr) in bushes for dc in (-1, 0, 1) for dr in (-1, 0, 1))}
+            self.bush_cover = (faded(layer, BUSH_COVER), leafy)
+        layer, leafy = self.bush_cover
+        for c, r in self.bush_cells(near, 30) & leafy:
+            area = pygame.Rect(c * T, HUD + r * T, T, T)
+            dst.blit(layer, area, area)
 
 
 class Track:
@@ -5022,6 +5052,8 @@ class Game:
 
     def draw_arena_world(self, w):
         self.arena.draw_ground(w, self.now)
+        if self.arena.sway:
+            self.arena.draw_bushes(w, self.now)
         for c in self.crates:
             self.draw_crate(w, c)
         tanks = [p.tank for p in self.players if p.tank and p.tank.alive]
@@ -5061,21 +5093,20 @@ class Game:
         for x, y, t, mt, rad in self.flashes:
             k = 1 - t / mt
             add_glow(w, (int(255 * k), int(200 * k), int(120 * k)), x, y, rad)
-        for t in tanks:   # ammo warnings, drawn under bushes so hiding still works
+        for t in tanks:   # ammo warnings, drawn under bushes, like the tanks
             if t.ammo == 0:
                 if int(self.now * 4) % 2:
                     self.text("PRAZNO", self.font_tiny, (255, 90, 80), (t.x, t.y - 27), w, shadow=True)
             elif t.ammo <= 3:
                 self.text(str(t.ammo), self.font_tiny, (255, 215, 90), (t.x, t.y - 27), w, shadow=True)
-        near = None
-        if not self.arena.sway:   # bushes are in the ground layer; redraw only those over something
-            near = [(t.x, t.y) for t in tanks] + [(g.x, g.y) for g in self.ghouls] + [(b.x, b.y) for b in self.bullets]
-            near += [(b.x, b.y) for b in self.bosses] + [p for b in self.bosses for p in b.segs] + [(s.x, s.y) for s in self.boss_shots]
-            near += [(p[0], p[1]) for p in self.pickups] + [(m.x, m.y) for m in self.missiles]
-            near += [(c[0], c[1]) for c in self.crates]
-            if self.packet:
-                near.append(self.packet[:2])
-        self.arena.draw_bushes(w, self.now, near)
+        # bushes are drawn with the ground; cover only what is under them
+        near = [(t.x, t.y) for t in tanks] + [(g.x, g.y) for g in self.ghouls] + [(b.x, b.y) for b in self.bullets]
+        near += [(b.x, b.y) for b in self.bosses] + [p for b in self.bosses for p in b.segs] + [(s.x, s.y) for s in self.boss_shots]
+        near += [(p[0], p[1]) for p in self.pickups] + [(m.x, m.y) for m in self.missiles]
+        near += [(c[0], c[1]) for c in self.crates]
+        if self.packet:
+            near.append(self.packet[:2])
+        self.arena.cover_bushes(w, self.now, near)
         for gh in self.ghouls:   # ghosts float above walls and bushes
             if gh.kind == 'ghost':
                 self.draw_ghoul(w, gh)

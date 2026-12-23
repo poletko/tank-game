@@ -35,7 +35,7 @@ F11 toggles fullscreen. ESC returns to the lobby, or quits from the lobby.
 
 ## Rules
 - Each tank has 3 HP. The last tank standing wins the round, and the first to 5 round wins takes the match. With 5-6 players the extra tanks spawn at the middle of the left and right edges.
-- Bricks break after 2 hits. Shells bounce once off steel, so they can hit you on the rebound. Water blocks tanks but not shells. Bushes hide tanks.
+- Bricks break after 2 hits. Shells bounce once off steel, so they can hit you on the rebound. Water blocks tanks but not shells. Bushes half hide tanks.
 - Each tank carries 10 shells. Two ammo crates appear together at random spots for 8 s (they blink near the end, and a ring shows the time left). Driving over one refills you to 10. Once both are picked up or gone, the next two appear 6 s later.
 - Each round gets a new random map with 4-way symmetry.
 - Catch-up weapon: whoever is in last place (lowest score, once someone is ahead) gets a random special weapon for the round, fired with LT / LB / X. It recharges 7 s after each use.
