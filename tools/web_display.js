@@ -41,6 +41,58 @@
     for (const name of ['gesturestart', 'gesturechange'])
         document.addEventListener(name, e => e.preventDefault(), {passive: false});
 
+    // The runtime knows a key only by event.code. Some iPad and keyboard combinations send arrow keys without it, under
+    // other names, or only their release; such events are replaced with complete ones before the runtime sees them.
+    const ARROWS = {Up: 38, Down: 40, Left: 37, Right: 39};
+    const repaired = new WeakSet(), pressed = new Set();
+    let lastKey = '';
+    const send = (type, name, like) => {
+        const e = new KeyboardEvent(type, {
+            key: 'Arrow' + name, code: 'Arrow' + name, keyCode: ARROWS[name], which: ARROWS[name], bubbles: true, cancelable: true,
+            repeat: like.repeat, shiftKey: like.shiftKey, ctrlKey: like.ctrlKey, altKey: like.altKey, metaKey: like.metaKey,
+        });
+        repaired.add(e);
+        (like.target || document.body).dispatchEvent(e);
+    };
+    const checkKey = e => {
+        if (repaired.has(e)) return;
+        const down = e.type === 'keydown';
+        lastKey = `${down ? 'down' : 'up'} ${e.key || '-'}/${e.code || '-'}/${e.keyCode}`;
+        const found = /^(?:Arrow|UIKeyInput)?(Up|Down|Left|Right)(?:Arrow)?$/.exec(e.key || '') || /^Arrow(Up|Down|Left|Right)$/.exec(e.code || '');
+        if (!found) return;
+        const name = found[1], missed = !down && !pressed.has(name);
+        if (down) pressed.add(name); else pressed.delete(name);
+        if (e.code === 'Arrow' + name && !missed) return;       // a complete event
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        if (missed) {                                           // released without ever being pressed: a short press
+            send('keydown', name, e);
+            setTimeout(() => send('keyup', name, e), 80);
+        } else send(e.type, name, e);
+    };
+    window.addEventListener('keydown', checkKey, true);
+    window.addEventListener('keyup', checkKey, true);
+    window.addEventListener('blur', () => pressed.clear());
+
+    // Safari on an iPad can keep the up and down arrows for scrolling the page. It leaves them alone while a text field has
+    // the focus, so with ?keys=field an invisible one holds it (inputmode none: no on-screen keyboard).
+    if (new URLSearchParams(location.search).get('keys') === 'field') {
+        const field = document.createElement('textarea');
+        field.id = 'keyfield';
+        for (const [name, value] of Object.entries({inputmode: 'none', autocomplete: 'off', autocorrect: 'off',
+            autocapitalize: 'off', spellcheck: 'false', 'aria-hidden': 'true'})) field.setAttribute(name, value);
+        field.style.cssText = 'position:fixed;left:50%;top:50%;width:2px;height:2px;padding:0;border:0;opacity:0;font-size:16px;'
+            + 'resize:none;pointer-events:none;z-index:-1';
+        document.body.append(field);
+        const hold = () => {
+            if (document.activeElement !== field) field.focus({preventScroll: true});
+            field.value = '';
+        };
+        for (const name of ['pointerup', 'touchend', 'click', 'keyup']) window.addEventListener(name, hold);
+        window.addEventListener('focus', hold);
+        hold();
+    }
+
     // Clicks and touches for the game's own buttons, in fractions of the picture; tanks.py collects them every frame
     let taps = [], down = null;
     const tap = (kind, e) => {
@@ -110,7 +162,7 @@
         const tick = now => {
             frames++;
             if (now - since >= 1000) {
-                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}`;
+                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   key ${lastKey || 'none yet'}${document.activeElement && document.activeElement.id === 'keyfield' ? ' (field)' : ''}`;
                 frames = 0;
                 since = now;
             }

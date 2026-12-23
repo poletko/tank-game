@@ -2288,7 +2288,8 @@ class SettingsMenu:
         elif k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
             self.activate(self.focus)
         else:
-            step = {pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1), pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0)}.get(k)
+            step = {pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1), pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0),
+                    pygame.K_w: (0, -1), pygame.K_s: (0, 1), pygame.K_a: (-1, 0), pygame.K_d: (1, 0)}.get(k)
             if step:
                 self.navigate(*step)
 
@@ -2401,7 +2402,7 @@ class SettingsMenu:
             g.text("Pritisni novo tipko   •   ESC prekliče", g.font_small, self.GOLD, (410, 572 + OY), bg, shadow=False)
         elif self.msg[0]:
             g.text(self.msg[0], g.font_hud, self.msg[1], (410, 572 + OY), bg, shadow=False)
-        g.text("Klik ali dotik   •   puščice izberejo, ENTER potrdi   •   ESC ali N nazaj", g.font_tiny,
+        g.text("Klik ali dotik   •   puščice ali WASD izberejo, ENTER potrdi   •   ESC ali N nazaj", g.font_tiny,
                (150, 150, 155), (W // 2, 702 + OY), bg, shadow=False)
 
 
