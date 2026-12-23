@@ -66,6 +66,7 @@ def main():
     # pygbag's page template and icon, kept here so that building needs no internet (pygbag names them by the md5 of their address)
     shutil.copytree(ROOT / 'tools' / 'pygbag_cache', APP / 'build' / 'web-cache')
     shutil.move(APP / 'build' / 'web-cache' / 'version.txt', APP / 'build' / 'version.txt')
+    (APP / 'build' / 'web').mkdir()
     subprocess.run([sys.executable, '-m', 'pygbag', '--build', '--title', TITLE, str(APP)], check=True)
     page = APP / 'build' / 'web' / 'index.html'
     shutil.copytree(ROOT / 'tools' / 'tunes', page.parent / 'tunes', dirs_exist_ok=True)
