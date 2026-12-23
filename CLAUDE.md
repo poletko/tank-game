@@ -187,8 +187,9 @@ Always run the smoke test after changes. For visual changes, also look at the sc
   `KB_MAPS`. Player 1 may take any of Player 2's keys; Player 2 then gets the key Player 1 gave up. Only `main()` loads and saves, so tests use the defaults. Enter always starts and pauses.
 - `SettingsMenu` is drawn by the game: the runtime takes every key press on the page, so HTML fields get none. In a browser
   its clicks come from `tankPointerTake` in `web_display.js`; pygame's mouse positions are wrong when the canvas is scaled.
-- iPad keyboards: `web_display.js` completes arrow-key events that arrive without `code` or without a press. `?keys=field`
-  keeps an invisible text field focused, for a Safari that keeps up/down for scrolling. `?info=1` shows the last key.
+- iPad keyboards: `web_display.js` completes arrow-key events that arrive without `code` or without a press (Logitech
+  keyboard, up and down). `?info=1` shows the last key.
+- With the page's sound player, `main()` never opens pygame's mixer; opening and closing it caused a popup on the iPad.
 
 ## Conventions
 - Keep it a single file with no dependencies beyond pygame and no external assets.

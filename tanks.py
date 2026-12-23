@@ -5456,10 +5456,15 @@ class Game:
 
 
 async def main():
-    pygame.mixer.pre_init(22050, -16, 2, 512)
-    pygame.init()
     if web_page('tankSoundPlay'):
-        pygame.mixer.quit()     # it would keep feeding the browser silence
+        # everything but the mixer: the page plays the sounds, and closing an opened mixer again makes an iPad report
+        # "Context is closed" when the runtime tries to wake it
+        pygame.display.init()
+        pygame.font.init()
+        pygame.joystick.init()
+    else:
+        pygame.mixer.pre_init(22050, -16, 2, 512)
+        pygame.init()
     if sdl_ctrl:
         sdl_ctrl.init()
     game = Game('--windowed' not in sys.argv and not WEB, Settings() if '--check' in sys.argv else Settings.load())

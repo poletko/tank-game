@@ -74,25 +74,6 @@
     window.addEventListener('keyup', checkKey, true);
     window.addEventListener('blur', () => pressed.clear());
 
-    // Safari on an iPad can keep the up and down arrows for scrolling the page. It leaves them alone while a text field has
-    // the focus, so with ?keys=field an invisible one holds it (inputmode none: no on-screen keyboard).
-    if (new URLSearchParams(location.search).get('keys') === 'field') {
-        const field = document.createElement('textarea');
-        field.id = 'keyfield';
-        for (const [name, value] of Object.entries({inputmode: 'none', autocomplete: 'off', autocorrect: 'off',
-            autocapitalize: 'off', spellcheck: 'false', 'aria-hidden': 'true'})) field.setAttribute(name, value);
-        field.style.cssText = 'position:fixed;left:50%;top:50%;width:2px;height:2px;padding:0;border:0;opacity:0;font-size:16px;'
-            + 'resize:none;pointer-events:none;z-index:-1';
-        document.body.append(field);
-        const hold = () => {
-            if (document.activeElement !== field) field.focus({preventScroll: true});
-            field.value = '';
-        };
-        for (const name of ['pointerup', 'touchend', 'click', 'keyup']) window.addEventListener(name, hold);
-        window.addEventListener('focus', hold);
-        hold();
-    }
-
     // Clicks and touches for the game's own buttons, in fractions of the picture; tanks.py collects them every frame
     let taps = [], down = null;
     const tap = (kind, e) => {
@@ -123,7 +104,14 @@
 
     const note = text => { if (problems.length < 6) problems.push(String(text).slice(0, 300)); };
     window.addEventListener('error', e => note(e.message || `could not load ${e.target && (e.target.src || e.target.href)}`), true);
-    window.addEventListener('unhandledrejection', e => note(e.reason));
+    window.addEventListener('unhandledrejection', e => {
+        note(e.reason);
+        // the runtime answers every rejection with a popup; a sound channel that could not wake up is not worth one
+        if (e.reason && /context/i.test(e.reason.message) && e.reason.name === 'InvalidStateError') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, true);
 
     // Pygbag waits for a "click" before starting, but Safari on an iPad sends none for a tap on a plain label, and
     // ignores one made while still loading. Any touch, click or key counts here, and is passed on once pygbag is ready.
@@ -162,7 +150,7 @@
         const tick = now => {
             frames++;
             if (now - since >= 1000) {
-                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   key ${lastKey || 'none yet'}${document.activeElement && document.activeElement.id === 'keyfield' ? ' (field)' : ''}`;
+                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   key ${lastKey || 'none yet'}`;
                 frames = 0;
                 since = now;
             }
