@@ -182,9 +182,9 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 - The arena is 17, 19 or 21 rows high (`pick_rows`, once at startup; the window decides in a browser, 17 on the
   desktop). `H` and `ROWS` follow from it, and menus add `OY` to positions laid out for a height of 720. Run the smoke
   test with `--rows=17`, `--rows=19` and `--rows=21`. In a browser `?rows=19` forces a height.
-- `Settings` (Player 1's keys, volume, mute, math break) is the only owner of those values; it is saved as versioned JSON
+- `Settings` (both keyboard players' keys, volume, mute, math break) is the only owner of those values; it is saved as versioned JSON
   in `localStorage['tankarena.v2.settings']`, or `~/.tankarena_v2.json` on the desktop. `apply_keys()` copies the keys into
-  `KB_MAPS['kb1']`. Only `main()` loads and saves, so tests use the defaults. Enter always starts and pauses.
+  `KB_MAPS`. Player 1 may take any of Player 2's keys; Player 2 then gets the key Player 1 gave up. Only `main()` loads and saves, so tests use the defaults. Enter always starts and pauses.
 - `SettingsMenu` is drawn by the game: the runtime takes every key press on the page, so HTML fields get none. In a browser
   its clicks come from `tankPointerTake` in `web_display.js`; pygame's mouse positions are wrong when the canvas is scaled.
 

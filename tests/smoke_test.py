@@ -946,7 +946,7 @@ for action, _ in tanks.P1_ACTIONS:     # every action, by mouse, with a key held
     assert g.menu.capture is None and tanks.KB_MAPS["kb1"][action] == new, action
 click("fire")
 frame()
-for bad in (pygame.K_UP, pygame.K_TAB, tanks.MENU_KEY, pygame.K_RETURN, 0):
+for bad in (pygame.K_TAB, tanks.MENU_KEY, pygame.K_RETURN, 0):
     before = dict(st.keys)
     g.menu.key(bad)
     assert g.menu.capture == "fire" and st.keys == before and g.menu.msg[0], bad
@@ -962,12 +962,38 @@ other = tanks.Settings()
 other.read(saved)
 assert (other.keys, other.volume, other.mute, other.math) == (st.keys, 35, True, False)
 for junk in (None, [], {"version": 2, "volume": 5}, {"version": 1, "volume": "x", "keys": {"up": "w", "down": -4}},
-             {"version": 1, "keys": {"up": pygame.K_s}}, {"version": 1, "keys": {"up": pygame.K_UP}}):
+             {"version": 1, "keys": {"up": pygame.K_s}}, {"version": 1, "keys": {"up": pygame.K_UP}},
+             {"version": 1, "keys2": {"start": pygame.K_p}}):
     other = tanks.Settings()
     other.read(junk)
     assert other.keys == tanks.Settings.DEFAULT_KEYS and other.volume == 100 and other.math, junk
 click("reset")
 assert tanks.KB_MAPS["kb1"] == tanks.Settings.DEFAULT_KEYS
+for action, key in (("up", pygame.K_UP), ("left", pygame.K_LEFT), ("down", pygame.K_DOWN), ("right", pygame.K_RIGHT)):
+    click(action)
+    frame()
+    g.menu.key(key)                    # player 1 takes the arrows, player 2 gets WASD for them
+assert [st.keys2[a] for a in ("up", "left", "down", "right")] == [pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d]
+for pid, key in (("kb1", pygame.K_UP), ("kb2", pygame.K_w)):
+    g.pads["kb1"].poll(Keys({key: 1}))
+    g.pads["kb2"].poll(Keys({key: 1}))
+    assert g.pads[pid].move[1] < 0 and g.pads["kb2" if pid == "kb1" else "kb1"].move == (0, 0)
+other = tanks.Settings()
+other.read({"version": 1, "keys": dict(st.keys), "keys2": dict(st.keys2)})
+assert (other.keys, other.keys2) == (st.keys, st.keys2)
+if shots:
+    pygame.image.save(g.screen, os.path.join(shots, "settings_arrows.png"))
+    menu, g.menu = g.menu, None
+    g.draw()
+    pygame.image.save(g.screen, os.path.join(shots, "lobby_arrows.png"))
+    g.menu = menu
+click("start")
+frame()
+assert st.usable("start", pygame.K_w)
+g.menu.key(pygame.K_w)
+assert st.keys["start"] == pygame.K_RETURN, "Enter can't be handed to another action"
+click("reset")
+assert tanks.KB_MAPS["kb1"] == tanks.Settings.DEFAULT_KEYS and tanks.KB_MAPS["kb2"] == tanks.Settings.DEFAULT_KEYS2
 r = g.menu.items["volume"]
 g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=r.center, button=1))
 assert st.volume == 50

@@ -2083,8 +2083,8 @@ P1_ACTIONS = (('up', "Gor"), ('down', "Dol"), ('left', "Levo"), ('right', "Desno
               ('leave', "Izstop"))
 MENU_KEY = pygame.K_n
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_TAB, pygame.K_F11, pygame.K_BACKSPACE, pygame.K_KP_ENTER, MENU_KEY)
-KEY_NAMES = {pygame.K_SPACE: "PRESLEDNICA", pygame.K_RETURN: "ENTER", pygame.K_UP: "GOR", pygame.K_DOWN: "DOL",
-             pygame.K_LEFT: "LEVO", pygame.K_RIGHT: "DESNO", pygame.K_LSHIFT: "L-SHIFT", pygame.K_RSHIFT: "R-SHIFT",
+KEY_NAMES = {pygame.K_SPACE: "PRESLEDNICA", pygame.K_RETURN: "ENTER", pygame.K_UP: "PUŠČ. GOR", pygame.K_DOWN: "PUŠČ. DOL",
+             pygame.K_LEFT: "PUŠČ. LEVO", pygame.K_RIGHT: "PUŠČ. DESNO", pygame.K_LSHIFT: "L-SHIFT", pygame.K_RSHIFT: "R-SHIFT",
              pygame.K_LCTRL: "L-CTRL", pygame.K_RCTRL: "R-CTRL", pygame.K_LALT: "L-ALT", pygame.K_RALT: "R-ALT",
              pygame.K_LMETA: "L-CMD", pygame.K_RMETA: "R-CMD", pygame.K_DELETE: "DEL"}
 
@@ -2097,12 +2097,13 @@ def key_name(k):
 
 
 class Settings:
-    """Player 1's keys, the volume and the math break switch; the only place they live."""
+    """The keyboard players' keys, the volume and the math break switch; the only place they live."""
 
-    DEFAULT_KEYS = dict(KB_MAPS['kb1'])
+    DEFAULT_KEYS, DEFAULT_KEYS2 = dict(KB_MAPS['kb1']), dict(KB_MAPS['kb2'])
 
     def __init__(self):
-        self.keys = dict(self.DEFAULT_KEYS)
+        self.keys = dict(self.DEFAULT_KEYS)      # player 1, set in the menu
+        self.keys2 = dict(self.DEFAULT_KEYS2)    # player 2, who gets what player 1 gives up
         self.volume = 100       # percent
         self.mute = False
         self.math = True
@@ -2133,16 +2134,20 @@ class Settings:
             self.volume = max(0, min(100, vol))
         self.mute = data.get('mute') is True
         self.math = data.get('math') is not False
-        keys = data.get('keys')
-        if isinstance(keys, dict):
-            new = {a: keys.get(a, d) for a, d in self.DEFAULT_KEYS.items()}
-            if len(set(new.values())) == len(new) and all(type(k) is int and self.usable(a, k) for a, k in new.items()):
-                self.keys = new
+        maps = []
+        for name, default in (('keys', self.DEFAULT_KEYS), ('keys2', self.DEFAULT_KEYS2)):
+            got = data.get(name)
+            maps.append({a: got.get(a, d) if isinstance(got, dict) else d for a, d in default.items()})
+        used = list(maps[0].values()) + [k for a, k in maps[1].items() if a != 'start']
+        if (all(type(k) is int and self.usable(a, k) for m in maps for a, k in m.items()) and len(set(used)) == len(used)
+                and maps[1]['start'] == pygame.K_RETURN):
+            self.keys, self.keys2 = maps
 
     def save(self):
         if not self.saved:
             return
-        raw = json.dumps({'version': 1, 'keys': self.keys, 'volume': self.volume, 'mute': self.mute, 'math': self.math})
+        raw = json.dumps({'version': 1, 'keys': self.keys, 'keys2': self.keys2,
+                          'volume': self.volume, 'mute': self.mute, 'math': self.math})
         try:
             if WEB:
                 import platform
@@ -2160,31 +2165,43 @@ class Settings:
     def usable(action, key):
         if key == pygame.K_RETURN:
             return action == 'start'
-        return key > 0 and key not in RESERVED_KEYS and key not in KB_MAPS['kb2'].values()
+        return key > 0 and key not in RESERVED_KEYS
 
     def bind(self, action, key):
-        """Give `action` a key; a key another action has is swapped with it. Returns (worked, message)."""
+        """Give player 1's `action` a key. If another action has it, player 2's included, the two swap keys.
+        Returns (worked, message)."""
         name = key_name(key)
         if key <= 0:
             return False, "Te tipke ni mogoče uporabiti."
-        if key in KB_MAPS['kb2'].values() and key != pygame.K_RETURN:
-            return False, f"{name} uporablja igralec 2."
         if not self.usable(action, key):
             return False, f"{name} je rezervirana za igro."
-        old = self.keys[action]
-        other = next((a for a, k in self.keys.items() if k == key and a != action), None)
         labels = dict(P1_ACTIONS)
-        if other:
-            if not self.usable(other, old):
-                return False, f"{name} že uporablja: {labels[other]}."
-            self.keys[other] = old
+        old = self.keys[action]
+        note = ""
+        for keys, who in ((self.keys, ""), (self.keys2, "Igralec 2, ")):
+            other = next((a for a, k in keys.items() if k == key and not (keys is self.keys and a == action)
+                          and not (keys is self.keys2 and a == 'start')), None)
+            if other:
+                if not self.usable(other, old):
+                    return False, f"{name} že uporablja: {who}{labels[other]}."
+                keys[other] = old
+                note = f"   •   {who}{labels[other]}: {key_name(old)}"
         self.keys[action] = key
-        return True, f"{labels[action]}: {name}" + (f"   •   {labels[other]}: {key_name(old)}" if other else "")
+        return True, f"{labels[action]}: {name}{note}"
 
-    def move_keys(self):
+    @staticmethod
+    def move_keys(keys):
         """The four driving keys, short: WASD, or with slashes when their names are longer."""
-        names = [key_name(self.keys[a]) for a in ('up', 'left', 'down', 'right')]
+        codes = [keys[a] for a in ('up', 'left', 'down', 'right')]
+        if codes == [pygame.K_UP, pygame.K_LEFT, pygame.K_DOWN, pygame.K_RIGHT]:
+            return "puščice"
+        names = [key_name(k) for k in codes]
         return "".join(names) if all(len(n) == 1 for n in names) else "/".join(names)
+
+    def help_text(self, keys):
+        k = {a: key_name(v) for a, v in keys.items()}
+        return (f"{self.move_keys(keys)} vožnja, {k['ccw']} {k['cw']} merjenje, {k['fire']} vstop+strel, "
+                f"{k['fire2']} posebno, {k['leave']} izstop")
 
 
 class SettingsMenu:
@@ -2244,7 +2261,7 @@ class SettingsMenu:
             st.save()
             self.g.sounds.play('join')
         elif name == 'reset':
-            st.keys = dict(st.DEFAULT_KEYS)
+            st.keys, st.keys2 = dict(st.DEFAULT_KEYS), dict(st.DEFAULT_KEYS2)
             self.g.apply_keys()
             st.save()
             self.msg = ("Privzete tipke so obnovljene.", (150, 230, 140))
@@ -2511,9 +2528,12 @@ class Game:
             self.players = [p for p in self.players if p.pad_id != pid]
 
     def apply_keys(self):
-        KB_MAPS['kb1'] = dict(self.settings.keys)
-        drive = self.settings.move_keys()
-        self.pads['kb1'].label = f"Tipkovnica {drive}" if len(drive) <= 4 else "Tipkovnica P1"
+        st = self.settings
+        for pid, keys, who in (('kb1', st.keys, "P1"), ('kb2', st.keys2, "P2")):
+            KB_MAPS[pid] = dict(keys)
+            drive = st.move_keys(keys)
+            if pid in self.pads:
+                self.pads[pid].label = f"Tipkovnica {drive}" if len(drive) <= 7 else f"Tipkovnica {who}"
 
     def menu_button(self):
         """Where the settings button is right now, or None."""
@@ -5147,7 +5167,7 @@ class Game:
         joined = {p.idx: p for p in self.players}
         n_pads = sum(1 for p in self.pads.values() if p.kind in ('ctrl', 'joy'))
         labels = tuple((i, self.pads[p.pad_id].label if p.pad_id in self.pads else "?") for i, p in sorted(joined.items()))
-        key = (self.mode, labels, n_pads, tuple(self.settings.keys.values()))
+        key = (self.mode, labels, n_pads, tuple(self.settings.keys.values()), tuple(self.settings.keys2.values()))
         if self.lobby_cache is None or self.lobby_cache[0] != key:
             self.lobby_cache = (key, self.render_lobby(key, joined, n_pads, x0, by, bw, bh, gap))
         self.screen.blit(self.lobby_cache[1], (0, 0))
@@ -5206,11 +5226,11 @@ class Game:
             else:
                 msg = "Pritisni START za vadbo (za tekmo sta potrebna vsaj 2 igralca)"
             self.text(msg, self.font_small, (255, 255, 255), (W // 2, 590 + OY))
-        k = {a: key_name(v) for a, v in self.settings.keys.items()}
-        start = "ENTER" if k['start'] == "ENTER" else f"{k['start']} ali ENTER"
-        p1 = (f"Tipkovnica P1: {self.settings.move_keys()} vožnja, {k['ccw']}/{k['cw']} merjenje, {k['fire']} vstop+strel, "
-              f"{k['fire2']} posebno, {k['leave']} izstop")
-        p2 = f"P2: puščice, , . merjenje, R-CTRL vstop+strel, / posebno, DEL izstop   •   {start} začetek"
+        st = self.settings
+        start = key_name(st.keys['start'])
+        start = start if start == "ENTER" else f"{start} ali ENTER"
+        p1 = f"Tipkovnica P1: {st.help_text(st.keys)}"
+        p2 = f"P2: {st.help_text(st.keys2)}   •   {start} začetek"
         line = f"{p1}   •   {p2}"
         fits = self.font_tiny.size(line)[0] <= W - 20
         for y, part in ((630, line),) if fits else ((620, p1), (638, "Tipkovnica " + p2)):
