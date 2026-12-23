@@ -11,7 +11,7 @@ Keyboard (two players): P1 WASD + Q/E turret + SPACE fire + F special + X leave,
 P2 arrows + ,/. turret + RCTRL fire + / special + DELETE leave
 ENTER starts / pauses. Up to 6 players in total. Player 1's keys can be changed in the settings (N, or the button).
 F11 toggles fullscreen, ESC returns to lobby / quits.
-Every 3 minutes of play a math break with 3 questions (Slovenian, end of 4th grade) appears at the next break
+Every 3 minutes of play (or as set) a math break with 3 questions (Slovenian, end of 4th grade) appears at the next break
 between rounds or waves. Stick/D-pad up/down changes a digit, left/right picks the digit, A or START answers.
 """
 import asyncio
@@ -228,7 +228,8 @@ ASPHALT = (66, 68, 74)
 ORDINALS = ('1.', '2.', '3.', '4.', '5.', '6.')
 
 # math break
-QUIZ_INTERVAL = 180.0       # seconds of play between questions
+QUIZ_INTERVAL = 180.0       # seconds of play between questions, unless the settings say otherwise
+MATH_EVERY = (3, 15)        # minutes to choose from there
 QUIZ_DIGITS = 2
 QUIZ_TRIES = 3              # wrong answers before the solution is shown and a new question asked
 QUIZ_QUESTIONS = 3          # questions per break
@@ -2109,6 +2110,7 @@ class Settings:
         self.volume = 100       # percent
         self.mute = False
         self.math = True
+        self.math_every = int(QUIZ_INTERVAL // 60)    # minutes of play between math breaks
         self.saved = False      # only main() turns saving on, so tests never touch the player's settings
 
     @classmethod
@@ -2136,6 +2138,8 @@ class Settings:
             self.volume = max(0, min(100, vol))
         self.mute = data.get('mute') is True
         self.math = data.get('math') is not False
+        if type(data.get('math_every')) is int:
+            self.math_every = max(MATH_EVERY[0], min(MATH_EVERY[1], data['math_every']))
         maps = []
         for name, default in (('keys', self.DEFAULT_KEYS), ('keys2', self.DEFAULT_KEYS2)):
             got = data.get(name)
@@ -2149,7 +2153,7 @@ class Settings:
         if not self.saved:
             return
         raw = json.dumps({'version': 1, 'keys': self.keys, 'keys2': self.keys2,
-                          'volume': self.volume, 'mute': self.mute, 'math': self.math})
+                          'volume': self.volume, 'mute': self.mute, 'math': self.math, 'math_every': self.math_every})
         try:
             if WEB:
                 import platform
@@ -2218,7 +2222,7 @@ class SettingsMenu:
         self.armed = False       # a key counts only after all keys were let go once
         self.wait = 0.0
         self.msg = ("", self.GOLD)
-        self.drag = False
+        self.drag = None         # the slider being dragged
         self.done = False
         self.cache = None
         self.items = {}          # name -> rect
@@ -2227,6 +2231,7 @@ class SettingsMenu:
         self.items['volume'] = pygame.Rect(800, 185 + OY, 440, 68)
         self.items['mute'] = pygame.Rect(800, 275 + OY, 440, 68)
         self.items['math'] = pygame.Rect(800, 425 + OY, 440, 68)
+        self.items['math_every'] = pygame.Rect(800, 505 + OY, 440, 68)
         self.items['reset'] = pygame.Rect(40, 610 + OY, 355, 68)
         self.items['back'] = pygame.Rect(800, 610 + OY, 440, 68)
         self.focus = 'back'
@@ -2243,9 +2248,30 @@ class SettingsMenu:
         r = self.items['volume']
         return round((x - r.x - 20) / (r.w - 40) * 20) * 5
 
+    def slide(self, x):
+        if self.drag == 'volume':
+            self.set_volume(self.volume_at(x))
+        else:
+            self.set_every(self.every_at(x))
+
     def finish_volume(self):
         self.st.save()
         self.g.sounds.play('pickup')
+
+    def every_track(self):
+        r = self.items['math_every']
+        return pygame.Rect(r.x + 200, r.centery - 6, r.w - 230, 12)
+
+    def every_at(self, x):
+        t, (low, high) = self.every_track(), MATH_EVERY
+        return round(low + (x - t.x) / t.w * (high - low))
+
+    def set_every(self, minutes):
+        """Choosing a time also switches the math breaks on; the count starts anew."""
+        minutes = int(clamp(minutes, *MATH_EVERY))
+        if minutes != self.st.math_every or not self.st.math:
+            self.st.math_every, self.st.math = minutes, True
+            self.g.quiz_clock = 0.0
 
     def activate(self, name):
         st = self.st
@@ -2296,6 +2322,10 @@ class SettingsMenu:
                 self.navigate(*step)
 
     def navigate(self, dx, dy):
+        if self.focus == 'math_every' and dx:
+            self.set_every(self.st.math_every + dx)
+            self.finish_volume()
+            return
         if self.focus == 'volume' and dx:
             self.set_volume(self.st.volume + 5 * dx)
             self.finish_volume()
@@ -2315,18 +2345,18 @@ class SettingsMenu:
             name = next((n for n, r in self.items.items() if r.collidepoint(e.pos)), None)
             if name:
                 self.focus = name
-            if name == 'volume':
+            if name in ('volume', 'math_every'):
                 self.capture = None
-                self.drag = True
-                self.set_volume(self.volume_at(e.pos[0]))
+                self.drag = name
+                self.slide(e.pos[0])
             elif name:
                 self.activate(name)
             else:
                 self.capture = None
         elif e.type == pygame.MOUSEMOTION and self.drag:
-            self.set_volume(self.volume_at(e.pos[0]))
+            self.slide(e.pos[0])
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1 and self.drag:
-            self.drag = False
+            self.drag = None
             self.finish_volume()
 
     def update(self, dt, keys_down):
@@ -2352,7 +2382,7 @@ class SettingsMenu:
 
     def draw(self):
         g, st = self.g, self.st
-        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.mute, st.math)
+        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.mute, st.math, st.math_every)
         if self.cache is None or self.cache[0] != state:   # text is slow to draw in browsers, so only on a change
             bg = pygame.Surface((W, H)).convert()
             self.render(bg)
@@ -2392,12 +2422,19 @@ class SettingsMenu:
         col = (110, 112, 120) if st.mute else (110, 200, 110)
         pygame.draw.rect(bg, col, (track.x, track.y, x - track.x, track.h), border_radius=6)
         pygame.draw.circle(bg, (235, 235, 240), (x, r.centery), 18)
-        for name, label, value in (('mute', "Izklopi ves zvok", st.mute), ('math', "Naloge vsake 3 minute igre", st.math)):
+        for name, label, value in (('mute', "Izklopi ves zvok", st.mute), ('math', "Matematične naloge", st.math)):
             r = self.items[name]
             put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
             sw = pygame.Rect(r.right - 86, r.centery - 18, 70, 36)
             pygame.draw.rect(bg, (70, 160, 80) if value else (75, 78, 88), sw, border_radius=18)
             pygame.draw.circle(bg, (240, 240, 245), (sw.right - 18 if value else sw.x + 18, sw.centery), 14)
+        r, track, (low, high) = self.items['math_every'], self.every_track(), MATH_EVERY
+        put("Na vsake", g.font_hud, (225, 225, 230), r.x + 16, r.centery)
+        put(f"{st.math_every} min", g.font_hud, (150, 210, 255) if st.math else (110, 112, 120), track.x - 24, r.centery, True)
+        pygame.draw.rect(bg, (12, 13, 16), track, border_radius=6)
+        x = track.x + track.w * (st.math_every - low) // (high - low)
+        pygame.draw.rect(bg, (110, 200, 110) if st.math else (110, 112, 120), (track.x, track.y, x - track.x, track.h), border_radius=6)
+        pygame.draw.circle(bg, (235, 235, 240) if st.math else (150, 152, 160), (x, r.centery), 16)
         for name, label in (('reset', "Privzete tipke"), ('back', "Nazaj")):
             g.text(label, g.font_small, (240, 240, 240), self.items[name].center, bg, shadow=False)
         if self.capture:
@@ -2690,7 +2727,7 @@ class Game:
         if self.quiz:
             self.update_quiz(dt)
             return
-        if self.settings.math and self.quiz_clock >= QUIZ_INTERVAL and self.at_break():
+        if self.settings.math and self.quiz_clock >= self.settings.math_every * 60 and self.at_break():
             self.quiz = Quiz([p for p in self.players if p.pad_id in self.pads])
             self.sounds.play('wave')
             return

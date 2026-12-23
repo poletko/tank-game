@@ -144,7 +144,7 @@ Always run the smoke test after changes. For visual changes, also look at the sc
   the race below 120 FPS. They're only rotated live while airborne, because of the scaling.
 
 ## Math break
-- `quiz_clock` counts seconds in `countdown`/`play`. Once it passes `QUIZ_INTERVAL` (180 s), `update()` opens a
+- `quiz_clock` counts seconds in `countdown`/`play`. Once it passes `settings.math_every` minutes (default 3), `update()` opens a
   `Quiz` at the next `at_break()`: lobby, roundover, matchover, coopover, or an empty co-op wave break (only with
   players). While `self.quiz` is set, `update()` only runs `update_quiz`, so the game is frozen. The user asked for
   this: keep it mandatory and never open it mid-action.
