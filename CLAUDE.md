@@ -201,6 +201,9 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 - V3 music: `tools/web_music.js` plays the files in `/music/` beside the game folder (names starting with lobby, battle or race
   only there), else `tools/tunes/*.mp3`. `Game.wanted_music` decides what fits the moment. It must stop when the page isn't
   drawn, and never compute sound on the device: rendering tunes there halved the frame rate. The desktop version has no music.
+- V3 touch controls: `tools/web_touch.js` draws the stick, fire (dragging it aims), special weapon, pause and the number keys, and only
+  after a finger was used. `Game.wanted_touch` tells it what to offer, `read_touch` feeds `Pad('touch')`; menu buttons for a finger are
+  `touch_buttons`. One touch player per device. In Chrome's test protocol `touchEnd` lists the lifted fingers, not the remaining ones.
 - Full screen in a browser: the game draws the button (`full_button`) and tells the page its place; `web_display.js` answers the
   click or touch itself, since browsers refuse a request that comes later. Hidden in a home-screen app, which is full screen.
 - Slow frames: `advance()` splits a long frame into several `update()` calls, so the game never runs in slow motion; key presses

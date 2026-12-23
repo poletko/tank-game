@@ -1319,4 +1319,90 @@ for amount in (0, 8, 17, 24):
     if shots:
         pygame.image.save(g.screen, os.path.join(shots, f"ammo{amount}.png"))
 print("crates and pace ok")
+# ---- touch controls: the page's state in, menus, pause and the math break by finger
+g.to_lobby()
+g.mode, g.players = 'versus', []
+g.settings.math = False
+assert 'touch' not in g.pads and not g.touch_buttons()
+g.read_touch("")
+assert 'touch' not in g.pads, "no finger, no touch controls"
+
+
+def touch_frame(state="0,0,0,0,,", tap=None):
+    g.read_touch(state)
+    if tap:
+        g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=tap, button=1))
+    for pad in g.pads.values():
+        pad.poll(pygame.key.get_pressed())
+    g.update(1 / 60)
+    g.draw()
+
+
+def shot(name):
+    if shots:
+        pygame.image.save(g.screen, os.path.join(shots, f"touch_{name}.png"))
+
+
+touch_frame()
+shot("lobby")
+touch_frame(tap=g.lobby_card(2).center)
+assert [p.pad_id for p in g.players] == ['touch'] and g.wanted_touch() == ''
+touch_frame()
+touch_frame(tap=g.lobby_card(0).center)
+assert not g.players, "a tap on the own card leaves"
+touch_frame()
+touch_frame(tap=g.touch_buttons()['y'][1].center)
+assert g.mode == 'coop'
+g.mode = 'versus'     # practice: no waves that fill up the shells
+touch_frame()
+touch_frame(tap=g.touch_buttons()['start'][1].center)
+assert g.state == 'countdown' and g.players[0].pad_id == 'touch', "start joins and starts"
+g.state, g.timer = 'play', 0.0
+t = g.players[0].tank
+for r in range(1, tanks.ROWS - 1):
+    for c in range(1, tanks.COLS - 1):
+        g.arena.grid[r][c] = tanks.EMPTY
+x, ammo = t.x, t.ammo
+t.angle = 0.0 if x < tanks.W / 2 else math.pi
+for _ in range(30):
+    touch_frame(f"{math.cos(t.angle):.3f},0,0,0,,")
+assert abs(t.x - x) > 20 and t.ammo == ammo
+touch_frame("0,0,0,0,f,")
+assert t.ammo == ammo - 1, "a short tap fires"
+for _ in range(60):
+    touch_frame("0,0,0,-1,,")
+assert abs(tanks.angle_diff(t.turret, -math.pi / 2)) < 0.1, "dragging fire aims"
+assert g.wanted_touch() == 'play|'
+t.special, t.special_charge = 'rocket', 2.0
+assert g.wanted_touch() == f"play|~{tanks.SPECIAL_NAMES['rocket']}"
+t.special_charge = 0.0
+touch_frame("0,0,0,0,s,")
+assert g.missiles, "the special button"
+touch_frame("0,0,0,0,,start")
+assert g.paused and g.wanted_touch() == ''
+shot("pause")
+touch_frame()
+touch_frame(tap=g.touch_buttons()['start'][1].center)
+assert not g.paused
+g.quiz = tanks.Quiz(g.players)
+touch_frame()
+shot("quiz")
+assert g.wanted_touch() == 'quiz' and all(r.right <= tanks.W - 230 for r in g.quiz_cards())
+sl = g.quiz.slots[0]
+touch_frame("0,0,0,0,," + " ".join(str(sl.answer)) + " ok")
+assert sl.solved > 0, "the number keys answer"
+g.quiz = None
+touch_frame("0,0,0,0,,start")
+touch_frame()
+touch_frame(tap=g.touch_buttons()['b'][1].center)
+assert g.state == 'lobby'
+for who in range(4):
+    g.players = [tanks.Player(i, 'touch' if i == 0 else 'kb1') for i in range(who + 1)]
+    g.quiz = tanks.Quiz(g.players)
+    narrow = min(g.quiz_cards(), key=lambda c: c.w)
+    for _ in range(400):
+        text = tanks.make_question()[0]
+        assert len(g.wrap(text, g.quiz_font(narrow, text), narrow.w - 30)) <= (4 if who < 2 else 5), text
+print("touch ok")
+
 print("OK")

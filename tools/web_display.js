@@ -84,7 +84,7 @@
         if (taps.length < 50) taps.push(at);
     };
     window.addEventListener('pointerdown', e => {
-        if (!started || down !== null || e.button !== 0) return;
+        if (!started || down !== null || e.button !== 0 || (e.target.closest && e.target.closest('#touch'))) return;
         down = e.pointerId;
         tap('down', e);
     }, true);

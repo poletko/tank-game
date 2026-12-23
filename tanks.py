@@ -605,9 +605,9 @@ JOY_LAYOUT = WEB_LAYOUT if WEB else XPAD_LAYOUT
 
 
 class Pad:
-    """One input device: SDL game controller, raw joystick, or a keyboard half."""
+    """One input device: SDL game controller, raw joystick, a keyboard half, or the touch controls of the page."""
 
-    LABELS = {'ctrl': "Kontroler", 'joy': "Igralni plošček", 'kb1': "Tipkovnica WASD", 'kb2': "Tipkovnica puščice"}
+    LABELS = {'ctrl': "Kontroler", 'joy': "Igralni plošček", 'kb1': "Tipkovnica WASD", 'kb2': "Tipkovnica puščice", 'touch': "Dotik"}
 
     def __init__(self, pid, kind, dev=None):
         self.pid, self.kind, self.dev = pid, kind, dev
@@ -616,6 +616,8 @@ class Pad:
         self.move = (0.0, 0.0)
         self.aim = None
         self.turret_rot = 0.0
+        self.touch = (0.0, 0.0, 0.0, 0.0, '')      # touch only: stick, aim and buttons, from Game.read_touch
+        self.taps = set()                        # touch only: buttons tapped on the screen, for one frame
 
     def poll(self, keys):
         held = set()
@@ -668,6 +670,16 @@ class Pad:
             for name in ('a', 'b', 'y', 'start', 'back'):
                 if bt(lay[name]):
                     held.add(name)
+        elif self.kind == 'touch':
+            mx, my, rx, ry, down = self.touch
+            if math.hypot(rx, ry) > 0.45:       # fire dragged: the player aims; else auto-aim does
+                aim = math.atan2(ry, rx)
+            if 'f' in down:
+                held.add('fire')
+            if 's' in down:
+                held.add('fire2')
+            held |= self.taps
+            self.taps = set()
         else:
             k = KB_MAPS[self.kind]
             mx = keys[k['right']] - keys[k['left']]
@@ -2541,6 +2553,8 @@ class Game:
         self.typed_digit = False
         self.page_pointer = web_page('tankPointerTake')
         self.page_full = web_page('tankFullscreenArea')
+        self.page_touch = web_page('tankTouchTake')
+        self.touch_mode = ''
         self.full_area = ''
         flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
         self.screen = pygame.display.set_mode((W, H), flags)
@@ -2675,6 +2689,95 @@ class Game:
         if self.paused:
             return pygame.Rect(W // 2 - 140, HUD + ROWS * T // 2 + 90, 280, 56)
         return None
+
+    # ---- touch: tools/web_touch.js has the stick, the fire buttons and the number keys, the rest is drawn here
+
+    def read_touch(self, state):
+        """The touch controls as "x,y,aim x,aim y,buttons,events"; empty until somebody uses a finger."""
+        if not state:
+            return
+        pad = self.pads.get('touch')
+        if not pad:
+            pad = self.pads['touch'] = Pad('touch', 'touch')
+        *axes, down, events = state.split(',')
+        pad.touch = (*map(float, axes), down)
+        for name in events.split():
+            if name == 'start':
+                pad.taps.add('start')
+            elif self.quiz:
+                sl = next((s for s in self.quiz_slots() if s.player.pad_id == 'touch' and s.solved <= 0), None)
+                if sl and name == 'ok':
+                    pad.taps.add('a')
+                elif sl and name == 'del':
+                    sl.backspace()
+                elif sl and name.isdigit():
+                    sl.type_digit(int(name))
+
+    def wanted_touch(self):
+        """What the page should offer right now: "play|special weapon" ("~" in front while it charges), "quiz" or nothing."""
+        p = self.player_for_pad('touch') if 'touch' in self.pads else None
+        if not p or self.menu:
+            return ''
+        if self.quiz:
+            return 'quiz' if any(sl.player is p for sl in self.quiz_slots()) else ''
+        if self.paused or self.state not in ('countdown', 'play', 'roundover'):
+            return ''
+        t = p.tank
+        if not (t and t.alive and t.special):
+            return 'play|'
+        return f"play|{'~' if t.special_charge > 0 else ''}{SPECIAL_NAMES[t.special]}"
+
+    def tell_touch(self):
+        if self.page_touch:
+            mode = self.wanted_touch()
+            if mode != self.touch_mode:
+                self.touch_mode = mode
+                self.page_touch.tankTouchMode(mode)
+
+    def touch_buttons(self):
+        """The buttons for a finger drawn by the game itself: name -> (text, rect)."""
+        if 'touch' not in self.pads or self.menu or self.quiz:
+            return {}
+        if self.state == 'lobby':
+            alone = self.mode in SOLO_MODES and len(self.players) < 2
+            return {'y': ("Zamenjaj način", pygame.Rect(W // 2 - 320, 546 + OY, 300, 58)),
+                    'start': ("Potrebna sta 2 igralca" if alone else "ZAČNI", pygame.Rect(W // 2 + 20, 546 + OY, 300, 58))}
+        if self.paused and self.player_for_pad('touch'):
+            y = HUD + ROWS * T // 2 + 160
+            return {'start': ("Nadaljuj", pygame.Rect(W // 2 - 320, y, 300, 62)),
+                    'b': ("Izstop v meni", pygame.Rect(W // 2 + 20, y, 300, 62))}
+        return {}
+
+    def draw_touch_buttons(self, dst):
+        for name, (label, r) in self.touch_buttons().items():
+            pygame.draw.rect(dst, (38, 92, 52) if name == 'start' else (40, 44, 54), r, border_radius=12)
+            pygame.draw.rect(dst, (240, 220, 120), r, 2, border_radius=12)
+            self.text(label, self.font_hud if len(label) > 14 else self.font_small, (240, 240, 240), r.center, dst, shadow=False)
+
+    def lobby_card(self, i):
+        bw, gap = 184, 15
+        return pygame.Rect((W - (MAX_PLAYERS * bw + (MAX_PLAYERS - 1) * gap)) // 2 + i * (bw + gap), 270 + OY, bw, 220)
+
+    def touch_tap(self, pos):
+        """A tap on the picture outside the settings, once a finger was used."""
+        pad = self.pads.get('touch')
+        if not pad or self.quiz:
+            return
+        name = next((n for n, (_, r) in self.touch_buttons().items() if r.collidepoint(pos)), None)
+        me = self.player_for_pad('touch')
+        if name == 'start' and self.state == 'lobby' and not self.players:
+            self.join(pad)
+        if name:
+            pad.taps.add(name)
+        elif self.state == 'lobby':
+            card = next((i for i in range(MAX_PLAYERS) if self.lobby_card(i).collidepoint(pos)), None)
+            if card is not None and (not me or me.idx == card):
+                pad.taps.add('b' if me else 'a')
+        elif self.state in ('matchover', 'coopover'):
+            pad.taps.add('a')
+
+    def go_on_text(self):
+        return "Dotakni se zaslona za nadaljevanje" if self.player_for_pad('touch') else "Pritisni A za nadaljevanje"
 
     def full_state(self):
         """'on' or 'off' where the page can fill the whole screen, else ''."""
@@ -3026,6 +3129,13 @@ class Game:
             left = QUIZ_TRIES - sl.tries
             sl.msg = [f"Ni pravilno. Še {left} poskus{'a' if left == 2 else ''}.", (255, 110, 90)]
 
+    def join(self, pad):
+        used = {p.idx for p in self.players}
+        self.players.append(Player(next(i for i in range(MAX_PLAYERS) if i not in used), pad.pid))
+        self.players.sort(key=lambda p: p.idx)
+        self.sounds.play('join')
+        pad.rumble(0.3, 0.5, 150)
+
     def update_lobby(self):
         if any('back' in pad.pressed for pad in self.pads.values() if not pad.kind.startswith('kb')):
             self.menu = SettingsMenu(self)
@@ -3033,17 +3143,12 @@ class Game:
         for pad in self.pads.values():
             pl = self.player_for_pad(pad.pid)
             if 'a' in pad.pressed and not pl and len(self.players) < MAX_PLAYERS:
-                used = {p.idx for p in self.players}
-                idx = next(i for i in range(MAX_PLAYERS) if i not in used)
-                self.players.append(Player(idx, pad.pid))
-                self.players.sort(key=lambda p: p.idx)
-                self.sounds.play('join')
-                pad.rumble(0.3, 0.5, 150)
+                self.join(pad)
             elif 'b' in pad.pressed and pl:
                 self.players.remove(pl)
             if 'y' in pad.pressed:
                 self.toggle_mode()
-            if 'start' in pad.pressed and self.players and (pl or pad.kind.startswith('kb')):
+            if 'start' in pad.pressed and self.players and (pl or pad.kind == 'touch' or pad.kind.startswith('kb')):
                 if self.mode in SOLO_MODES and len(self.players) < 2:   # someone has to drive a tank
                     self.sounds.play('empty')
                     continue
@@ -5232,7 +5337,7 @@ class Game:
                 self.screen.blit(img, (x, cy + 25))
                 x += img.get_width() + 40
             if self.timer <= 0:
-                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (W // 2, cy + 90))
+                self.text(self.go_on_text(), self.font_small, (220, 220, 220), (W // 2, cy + 90))
             return
         if self.state == 'countdown':
             n = max(1, math.ceil(self.timer))
@@ -5262,18 +5367,19 @@ class Game:
             self.text(f"{best.cname} ZMAGA TEKMO!", self.font_med, best.color, (W // 2, cy - 60))
             self.draw_scores(cy + 10)
             if self.timer <= 0:
-                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (W // 2, cy + 90))
+                self.text(self.go_on_text(), self.font_small, (220, 220, 220), (W // 2, cy + 90))
         if self.paused:
             self.dim(150)
             self.text("PAVZA", self.font_big, (255, 255, 255), (W // 2, cy - 30))
             kinds = {p.pad_id for p in self.players}
             hints = [f"{key_name(KB_MAPS[k]['start'])} nadaljuj   •   {key_name(KB_MAPS[k]['leave'])} izstop v glavni meni"
                      for k in ('kb1', 'kb2') if k in kinds][:1]
-            if kinds - {'kb1', 'kb2'}:
+            if kinds - {'kb1', 'kb2', 'touch'}:
                 hints.append("START nadaljuj   •   BACK / B izstop v glavni meni")
             for i, hint in enumerate(hints):
                 self.text(hint, self.font_small, (220, 220, 220), (W // 2, cy + 64 - 28 * (len(hints) - 1 - i)))
             self.draw_menu_button(self.screen)
+            self.draw_touch_buttons(self.screen)
 
     def wrap(self, s, font, width):
         lines, cur = [], ""
@@ -5292,14 +5398,15 @@ class Game:
         cols = {1: 1, 2: 2, 4: 2}.get(n, 3)
         rows = (n + cols - 1) // cols
         gap, top, bottom = 16, 95 + OY, 650 + OY
-        w = min(900, (W - 40 - (cols - 1) * gap) // cols)
+        room = W - 230 if any(sl.player.pad_id == 'touch' for sl in self.quiz.slots) else W    # for the number keys on the page
+        w = min(900, (room - 40 - (cols - 1) * gap) // cols)
         h = min(420, (bottom - top - (rows - 1) * gap) // rows)
         y0 = top + (bottom - top - rows * h - (rows - 1) * gap) // 2
         rects = []
         for i in range(n):
             row, col = divmod(i, cols)
             in_row = min(cols, n - row * cols)
-            x0 = W // 2 - (in_row * w + (in_row - 1) * gap) // 2
+            x0 = room // 2 - (in_row * w + (in_row - 1) * gap) // 2
             rects.append(pygame.Rect(x0 + col * (w + gap), y0 + row * (h + gap), w, h))
         return rects
 
@@ -5313,7 +5420,8 @@ class Game:
         self.text("MATEMATIČNI ODMOR", self.font_med, (240, 210, 110), (W // 2, 52 + OY))
         for sl, card in zip(self.quiz.slots, self.quiz_cards()):
             self.draw_quiz_card(sl, card)
-        self.text("Gor / dol: spremeni števko   •   Levo / desno: izberi mesto   •   A ali START: potrdi",
+        self.text("Vtipkaj odgovor s številkami na desni in pritisni OK" if any(sl.player.pad_id == 'touch' for sl in self.quiz.slots)
+                  else "Gor / dol: spremeni števko   •   Levo / desno: izberi mesto   •   A ali START: potrdi",
                   self.font_hud, (190, 190, 200), (W // 2, 676 + OY), shadow=False)
         self.text("Tipkovnica: številke 0-9, Backspace briše, Enter potrdi", self.font_tiny, (150, 150, 160), (W // 2, 704 + OY), shadow=False)
 
@@ -5382,7 +5490,7 @@ class Game:
         n_pads = sum(1 for p in self.pads.values() if p.kind in ('ctrl', 'joy'))
         labels = tuple((i, self.pads[p.pad_id].label if p.pad_id in self.pads else "?") for i, p in sorted(joined.items()))
         key = (self.mode, labels, n_pads, tuple(self.settings.keys.values()), tuple(self.settings.keys2.values()),
-               self.full_state())
+               self.full_state(), 'touch' in self.pads)
         if self.lobby_cache is None or self.lobby_cache[0] != key:
             self.lobby_cache = (key, self.render_lobby(key, joined, n_pads, x0, by, bw, bh, gap))
         self.screen.blit(self.lobby_cache[1], (0, 0))
@@ -5396,7 +5504,7 @@ class Game:
                 blit_center(self.screen, body, x + bw // 2, by + 115)
                 blit_center(self.screen, tur, x + bw // 2, by + 115)
             elif int(self.now * 2) % 2:
-                self.text("Pritisni A", self.font_hud, (170, 170, 175), (x + bw // 2, by + 120), shadow=False)
+                self.text("Dotakni se" if 'touch' in self.pads else "Pritisni A", self.font_hud, (170, 170, 175), (x + bw // 2, by + 120), shadow=False)
 
     def render_lobby(self, key, joined, n_pads, x0, by, bw, bh, gap):
         bg = pygame.Surface((W, H)).convert()
@@ -5406,7 +5514,9 @@ class Game:
         self.dim(170)
         self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 122 + OY))
         self.text(EDITION, self.font_hud, (200, 200, 205), (W // 2, 170 + OY))
-        self.text("Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200 + OY))
+        touch = 'touch' in self.pads
+        self.text("Leva stran zaslona: vožnja   •   Desna stran: strel, povleci za svoje merjenje" if touch else
+                  "Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200 + OY))
         ammo = "na dirki neomejeno" if self.mode == 'race' else f"vsak zaboj doda {CRATE_AMMO[0]} ali {CRATE_AMMO[1]}, največ {MAX_AMMO}"
         self.text(f"{START_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236 + OY))
         labels = dict(key[1])
@@ -5432,9 +5542,12 @@ class Game:
         else:
             self.text("NAČIN:  NAGAJIVEC  -  en igralec postavlja zidove, ostali se branijo zombijev",
                       self.font_small, (230, 150, 90), (W // 2, 522 + OY))
-        self.text("Y / TAB zamenja način", self.font_tiny, (170, 170, 175), (W // 2, 548 + OY), shadow=False)
-        self.text(f"Povezani kontrolerji: {n_pads}", self.font_tiny, (150, 150, 155), (W // 2, 568 + OY), shadow=False)
-        if joined:
+        if touch:
+            self.draw_touch_buttons(bg)
+        else:
+            self.text("Y / TAB zamenja način", self.font_tiny, (170, 170, 175), (W // 2, 548 + OY), shadow=False)
+            self.text(f"Povezani kontrolerji: {n_pads}", self.font_tiny, (150, 150, 155), (W // 2, 568 + OY), shadow=False)
+        if joined and not touch:
             if len(joined) > 1 or self.mode in ('coop', 'race'):
                 msg = "Pritisni START za začetek"
             elif self.mode in SOLO_MODES:
@@ -5554,7 +5667,7 @@ class Game:
         if self.state == 'coopover' and self.taunt:
             self.screen.blit(self.taunt, (0, 0))
             if self.timer <= 0 and int(self.now * 2) % 2:
-                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (960, 640 + OY))
+                self.text(self.go_on_text(), self.font_small, (220, 220, 220), (960, 640 + OY))
         elif self.state == 'lobby':
             self.draw_lobby()
         else:
@@ -5596,6 +5709,8 @@ class Game:
             r = self.menu_button()
             if r and r.collidepoint(e.pos):
                 self.menu = SettingsMenu(self)
+            else:
+                self.touch_tap(e.pos)
 
     def wanted_music(self):
         """(tune, level) for the moment: calm in menus and during the math break, softer while paused."""
@@ -5664,12 +5779,15 @@ class Game:
                         self.to_lobby()
             if self.page_pointer:
                 self.read_page_pointer()
+            if self.page_touch:
+                self.read_touch(str(self.page_touch.tankTouchTake()))
             keys = pygame.key.get_pressed()
             for pad in list(self.pads.values()):
                 pad.poll(keys)
             self.advance(dt, bool(self.menu) and any(keys))
             self.show_cursor()
             self.tell_full_button()
+            self.tell_touch()
             self.sounds.music(*self.wanted_music())
             self.draw()
             drawn = time.perf_counter()
