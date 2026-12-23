@@ -42,7 +42,8 @@
         document.addEventListener(name, e => e.preventDefault(), {passive: false});
 
     // The runtime knows a key only by event.code. Some iPad and keyboard combinations send arrow keys without it, under
-    // other names, or only their release; such events are replaced with complete ones before the runtime sees them.
+    // other names, or only their release, and Safari on a Mac can place them on the numeric keypad (location 3), which the
+    // runtime then reads as the digits 8 2 4 6. Such events are replaced with complete ones before the runtime sees them.
     const ARROWS = {Up: 38, Down: 40, Left: 37, Right: 39};
     const repaired = new WeakSet(), pressed = new Set();
     let lastKey = '';
@@ -57,12 +58,12 @@
     const checkKey = e => {
         if (repaired.has(e)) return;
         const down = e.type === 'keydown';
-        lastKey = `${down ? 'down' : 'up'} ${e.key || '-'}/${e.code || '-'}/${e.keyCode}`;
+        lastKey = `${down ? 'down' : 'up'} ${e.key || '-'}/${e.code || '-'}/${e.keyCode}${e.location ? '@' + e.location : ''}`;
         const found = /^(?:Arrow|UIKeyInput)?(Up|Down|Left|Right)(?:Arrow)?$/.exec(e.key || '') || /^Arrow(Up|Down|Left|Right)$/.exec(e.code || '');
         if (!found) return;
         const name = found[1], missed = !down && !pressed.has(name);
         if (down) pressed.add(name); else pressed.delete(name);
-        if (e.code === 'Arrow' + name && !missed) return;       // a complete event
+        if (e.code === 'Arrow' + name && !e.location && !missed) return;       // a complete event
         e.stopImmediatePropagation();
         e.preventDefault();
         if (missed) {                                           // released without ever being pressed: a short press
