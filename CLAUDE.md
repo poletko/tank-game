@@ -230,3 +230,5 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 ## Hosting
 - Hosting: the engine is served from `/engine/` (made by `tools/get_engine.py`), not from the internet. `tools/pi/` sets up https on the
   Pi: Safari 27 runs plain http pages without its fast compiler, about ten times slower. 127.0.0.1 is exempt, so test at the real address.
+- The outermost tiles are half outside the picture: walls half a tile thick, as the user wanted. Tile (0, 0) begins at (GX, GY), so use
+  `tile_center`, `Arena.tile` or GX/GY and never c * T alone. ROWS is one more than the tiles that fit (SHOWN).

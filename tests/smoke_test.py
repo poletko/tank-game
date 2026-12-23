@@ -126,7 +126,7 @@ assert foe.hp == 1 and other.hp == 3 and me.hp == 3, "rocket: 2 damage in the bl
 assert me.special == "rocket" and me.special_charge == 7.0, "versus specials recharge"
 
 # mortar flies over steel and lands on the red circle
-g.arena.grid[(300 - tanks.HUD) // tanks.T][10] = tanks.STEEL
+g.arena.grid[(300 - tanks.GY) // tanks.T][10] = tanks.STEEL
 me.special, me.special_charge = "mortar", 0.0
 foe.hp = 3
 me.mortar_aim = 400
@@ -835,6 +835,15 @@ for sway in (True, False):
         part = pygame.image.tobytes(a.ground.s, "RGB")
         a.build_ground()
         assert part == pygame.image.tobytes(a.ground.s, "RGB"), "partial brick repaint differs from a rebuild"
+for _ in range(20):      # the outer wall is half a tile thick on every side, and maps are mirrored both ways
+    a.generate()
+    assert all(row == row[::-1] for row in a.grid) and a.grid == a.grid[::-1]
+h = tanks.T / 2
+for x, y in ((h - 1, 300), (tanks.W - h + 1, 300), (300, tanks.HUD + h - 1), (300, tanks.H - h + 1)):
+    assert a.tile(x, y)[2] == tanks.STEEL
+for x, y in ((h + 1, 300), (tanks.W - h - 1, 300), (300, tanks.HUD + h + 1), (300, tanks.H - h - 1)):
+    c, r, _ = a.tile(x, y)
+    assert 0 < c < tanks.COLS - 1 and 0 < r < tanks.ROWS - 1
 print("brick repaint ok")
 
 # ---- bushes: solid as ever, decals stay hidden under them, but a tank shows through

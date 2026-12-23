@@ -161,6 +161,29 @@ def steel():
         save(f'steel{i}.png', textured(s.pixels(), noise(S, S, ((30, .5), (9, .3), (2, .2)), 20 + i), .28))
 
 
+def thin_steel():
+    """The outer wall, half a tile thick: along the top and bottom, along the sides, and the corners."""
+    for name, w, h in (('end', S, S // 2), ('side', S // 2, S), ('corner', S // 2, S // 2)):
+        s = Sheet(w, h)
+        s.rr(0, 0, w, h, 5)
+        s.lin(0, 0, w, h, (0, hexa('c3cdd6')), (.5, hexa('7d8a97')), (1, hexa('434d58')))
+        s.x.fill()
+        s.rr(4, 4, w - 8, h - 8, 4)
+        s.lin(0, 0, w, h, (0, hexa('74808b')), (1, hexa('93a0ac')))
+        s.x.fill()
+        if name != 'corner':
+            a, b = (20, 13) if name == 'end' else (13, 20)
+            s.rr(a, b, w - 2 * a, h - 2 * b, 5)
+            s.lin(0, b, 0, h - b, (0, hexa('4e5a66')), (.2, hexa('66737f')), (1, hexa('8d9aa6')))
+            s.x.fill()
+        for a, b in {'end': ((11, 20), (69, 20)), 'side': ((20, 11), (20, 69)), 'corner': ((20, 20),)}[name]:
+            s.dot(a + 1, b + 1.5, 4.2, (0, 0, 0, .4))
+            s.dot(a, b, 3.6)
+            s.rad(a, b, 4, (0, hexa('f2f6fa')), (1, hexa('55616d')), fx=-1.2, fy=-1.2)
+            s.x.fill()
+        save(f'steel_{name}.png', textured(s.pixels(), noise(w, h, ((30, .5), (9, .3), (2, .2)), 25), .28))
+
+
 def bricks():
     for i in range(3):
         for cracked in (1, 0):
@@ -394,5 +417,5 @@ def effects():
 
 if __name__ == '__main__':
     ART.mkdir(exist_ok=True)
-    for job in (ground, steel, bricks, bushes, water, tanks, crates, effects):
+    for job in (ground, steel, thin_steel, bricks, bushes, water, tanks, crates, effects):
         job()
