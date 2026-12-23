@@ -63,6 +63,9 @@ def main():
     shutil.rmtree(APP, ignore_errors=True)
     APP.mkdir(parents=True)
     shutil.copy(ROOT / 'tanks.py', APP / 'main.py')
+    # pygbag's page template and icon, kept here so that building needs no internet (pygbag names them by the md5 of their address)
+    shutil.copytree(ROOT / 'tools' / 'pygbag_cache', APP / 'build' / 'web-cache')
+    shutil.move(APP / 'build' / 'web-cache' / 'version.txt', APP / 'build' / 'version.txt')
     subprocess.run([sys.executable, '-m', 'pygbag', '--build', '--title', TITLE, str(APP)], check=True)
     page = APP / 'build' / 'web' / 'index.html'
     script = ''.join((ROOT / 'tools' / name).read_text(encoding='utf-8') for name in ('web_sound.js', 'web_display.js')).replace('@BUILD@', BUILD)
