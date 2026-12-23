@@ -3,6 +3,14 @@
 A local multiplayer top-down tank shooter for Linux, Windows and the browser in a single Python file using pygame. There are no asset files: graphics and sounds are generated in code at startup.
 
 ## This version
+V4 (branch `dev-v4`) = V3 with new graphics, realistic but clean, as the user chose. Rules are meant to stay the same as in V3.
+- The game still thinks in units of a 1280 wide picture. `Pic`, `draw`, `transform` and `Font` in tanks.py draw them with `Q` = 2 pixels
+  per unit; never call pygame.draw or pygame.transform directly in game code. `?sharp=0` gives Q = 1; `watch_speed` notes slow devices.
+- `art/` is painted by `tools/make_art.py` (cairo, OpenCV; not needed to build or play). `lit` shades the older drawn monsters.
+- The desktop needs pygame-ce 2.5.7, the version the web engine has: `pip install pygame-ce==2.5.7 pygbag==0.9.3`.
+- `?info=1` in a browser without a graphics card shows few fps; judge by "game" ms. Still in V3's look: race track, menu scenes.
+
+Older versions:
 V3 "auto-aim" (branch `dev-v3`) and V2 "iPad/Mac Edition" (`dev-v2`) grew out of https://github.com/poletko/tank-game (`main`), which stays
 as it was. V3 = V2 + auto-aim + music; changes to the rules go into both. `tools/make_site.sh` builds all that the Pi serves.
 Raise `BUILD` in `tools/web_build.py` with every release, so `?info=1` tells which one a device runs. The GitHub workflows below

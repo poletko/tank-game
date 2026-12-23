@@ -34,7 +34,7 @@ for pid in fake:
 g.players = [tanks.Player(i, pid) for i, pid in enumerate(fake)]
 g.draw()
 if shots:
-    pygame.image.save(g.screen, os.path.join(shots, "lobby.png"))
+    pygame.image.save(g.screen.s, os.path.join(shots, "lobby.png"))
 
 # spawns must be clear of walls and of each other on every map
 for _ in range(30):
@@ -74,7 +74,7 @@ for i in range(6000):
     if g.state == "play":
         kills += max(0, alive_before - sum(1 for p in g.players if p.tank and p.tank.alive))
     if shots and i == 400:
-        pygame.image.save(g.screen, os.path.join(shots, "game.png"))
+        pygame.image.save(g.screen.s, os.path.join(shots, "game.png"))
     for p in g.players:
         assert p.tank is None or 0 <= p.tank.ammo <= tanks.MAX_AMMO
 fps = frames / (time.time() - t0)
@@ -220,7 +220,7 @@ for i in range(60 * 240):
         g.draw()
     if shots and len(g.ghouls) >= 3 and not os.path.exists(os.path.join(shots, "coop.png")):
         g.draw()
-        pygame.image.save(g.screen, os.path.join(shots, "coop.png"))
+        pygame.image.save(g.screen.s, os.path.join(shots, "coop.png"))
     if g.wave != before:
         wave_sizes[g.wave] = g.wave_to_spawn
     if g.state == "coopover":
@@ -510,7 +510,7 @@ for wave, elves in ((2, 5), (3, 10)):
     assert all(gh.max_hp == tanks.ELF_STATS[gh.kind][0] for gh in g.ghouls)
     g.draw()
     if shots and wave == 3:
-        pygame.image.save(g.screen, os.path.join(shots, "santa.png"))
+        pygame.image.save(g.screen.s, os.path.join(shots, "santa.png"))
 
 # Santa wins once every tank is gone: his player gets the credit, and the taunt screen shows
 kills = first.kills
@@ -522,7 +522,7 @@ for _ in range(120):
 assert g.state == "coopover" and g.taunt
 g.draw()
 if shots:
-    pygame.image.save(g.screen, os.path.join(shots, "santa_taunt.png"))
+    pygame.image.save(g.screen.s, os.path.join(shots, "santa_taunt.png"))
 
 # the next match, the next player is Santa
 g.to_lobby()
@@ -602,7 +602,7 @@ assert abs(g.cursor[0] - (tanks.tile_center(15, 9)[0] + tanks.BUILDER_SPEED * 0.
 bpad.move = (0, 0)
 g.draw()
 if shots:
-    pygame.image.save(g.screen, os.path.join(shots, "builder.png"))
+    pygame.image.save(g.screen.s, os.path.join(shots, "builder.png"))
 # the builder's bricks crumble after BUILDER_BRICK_LIFE; the map's own bricks stay
 g.arena.grid[3][20] = tanks.BRICK
 g.arena.brick_hp[(20, 3)] = tanks.BRICK_HP
@@ -682,7 +682,7 @@ for i in range(60 * 120):
         max_slide = max(max_slide, abs(-t.vx * math.sin(t.angle) + t.vy * math.cos(t.angle)))
         assert 0 <= t.ammo <= tanks.MAX_AMMO and t.hp == tanks.TANK_HP, "race shells must not damage"
     if shots and i == 600:
-        pygame.image.save(g.screen, os.path.join(shots, "race.png"))
+        pygame.image.save(g.screen.s, os.path.join(shots, "race.png"))
     if g.state == "roundover":
         break
 fps = frames / (time.time() - t0)
@@ -795,7 +795,7 @@ settle()
 assert first.done == 1 and second.done == 0
 g.draw()
 if shots:
-    pygame.image.save(g.screen, os.path.join(shots, "quiz.png"))
+    pygame.image.save(g.screen.s, os.path.join(shots, "quiz.png"))
 # everyone else answers; the game stays frozen until the last player is done
 for _ in range(tanks.QUIZ_QUESTIONS):
     for sl in quiz.slots:
@@ -832,9 +832,9 @@ for sway in (True, False):
             if a.brick_hp[(c, r)] <= 0 or random.random() < 0.5:
                 a.grid[r][c] = tanks.EMPTY
             a.brick_changed(c, r)
-        part = pygame.image.tobytes(a.ground, "RGB")
+        part = pygame.image.tobytes(a.ground.s, "RGB")
         a.build_ground()
-        assert part == pygame.image.tobytes(a.ground, "RGB"), "partial brick repaint differs from a rebuild"
+        assert part == pygame.image.tobytes(a.ground.s, "RGB"), "partial brick repaint differs from a rebuild"
 print("brick repaint ok")
 
 # ---- bushes: solid as ever, decals stay hidden under them, but a tank shows through
@@ -859,7 +859,7 @@ for sway in (True, False):
         g.draw_arena_world(g.world)
         if near:
             g.arena.cover_bushes(g.world, g.now, near)
-        return [g.world.get_at((x, y))[:3] for y in range(area.y, area.bottom, 3) for x in range(area.x, area.right, 3)]
+        return [g.world.s.get_at((round(x * tanks.Q), round(y * tanks.Q)))[:3] for y in range(area.y, area.bottom, 3) for x in range(area.x, area.right, 3)]
 
     def differ(a, b):
         return max(max(abs(i - j) for i, j in zip(p, q)) for p, q in zip(a, b))
@@ -867,16 +867,16 @@ for sway in (True, False):
     bare = look()
     if not sway:
         assert differ(bare, look([(cx, cy)])) < 40, "the cover must not change the look of the bushes"
-        clean = g.arena.ground.get_at((cx, cy))[:3]
+        clean = g.arena.ground.s.get_at((round(cx * tanks.Q), round(cy * tanks.Q)))[:3]
         g.arena.decal(g.arena.scorch[34], cx, cy)
-        assert differ([g.arena.ground.get_at((cx, cy))[:3]], [clean]) < 24, "a decal shows through a bush"
+        assert differ([g.arena.ground.s.get_at((round(cx * tanks.Q), round(cy * tanks.Q)))[:3]], [clean]) < 24, "a decal shows through a bush"
     look()
-    before = g.world.get_at((cx, cy))[:3]
+    before = g.world.s.get_at((round(cx * tanks.Q), round(cy * tanks.Q)))[:3]
     t.x, t.y = cx, cy
     look()
-    assert differ([g.world.get_at((cx, cy))[:3]], [before]) > 12, "a tank must show through a bush"
+    assert differ([g.world.s.get_at((round(cx * tanks.Q), round(cy * tanks.Q)))[:3]], [before]) > 12, "a tank must show through a bush"
     if shots:
-        pygame.image.save(g.world, os.path.join(shots, f"bush_{'sway' if sway else 'web'}.png"))
+        pygame.image.save(g.world.s, os.path.join(shots, f"bush_{'sway' if sway else 'web'}.png"))
 g.arena.sway = True
 g.arena.ground = None
 print("browser drawing path ok")
@@ -957,7 +957,7 @@ assert not st.saved, "tests must not write the player's settings"
 g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=g.menu_button().center, button=1))
 frame()
 if shots:
-    pygame.image.save(g.screen, os.path.join(shots, "settings.png"))
+    pygame.image.save(g.screen.s, os.path.join(shots, "settings.png"))
 for action, _ in tanks.P1_ACTIONS:     # every action, by mouse, with a key held from before that must not count
     g.menu.wait = 0
     click(action)
@@ -1010,10 +1010,10 @@ other = tanks.Settings()
 other.read({"version": 1, "keys": dict(st.keys), "keys2": dict(st.keys2)})
 assert (other.keys, other.keys2) == (st.keys, st.keys2)
 if shots:
-    pygame.image.save(g.screen, os.path.join(shots, "settings_arrows.png"))
+    pygame.image.save(g.screen.s, os.path.join(shots, "settings_arrows.png"))
     menu, g.menu = g.menu, None
     g.draw()
-    pygame.image.save(g.screen, os.path.join(shots, "lobby_arrows.png"))
+    pygame.image.save(g.screen.s, os.path.join(shots, "lobby_arrows.png"))
     g.menu = menu
 click("start")
 frame()
@@ -1317,7 +1317,7 @@ for amount in (0, 8, 17, 24):
     me.ammo = amount
     g.draw()
     if shots:
-        pygame.image.save(g.screen, os.path.join(shots, f"ammo{amount}.png"))
+        pygame.image.save(g.screen.s, os.path.join(shots, f"ammo{amount}.png"))
 print("crates and pace ok")
 # ---- touch controls: the page's state in, menus, pause and the math break by finger
 g.to_lobby()
@@ -1340,7 +1340,7 @@ def touch_frame(state="0,0,0,0,,", tap=None):
 
 def shot(name):
     if shots:
-        pygame.image.save(g.screen, os.path.join(shots, f"touch_{name}.png"))
+        pygame.image.save(g.screen.s, os.path.join(shots, f"touch_{name}.png"))
 
 
 touch_frame()

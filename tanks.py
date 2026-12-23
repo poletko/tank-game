@@ -34,7 +34,7 @@ except Exception:  # very old pygame / missing SDL2 GameController support
 
 WEB = sys.platform == 'emscripten'   # running in a browser via pygbag
 
-EDITION = "V3 - auto-aim"
+EDITION = "V4"
 
 W = 1280
 T = 40                      # tile size
@@ -273,6 +273,203 @@ FLOOR = (58, 60, 52)
 
 # ---------------------------------------------------------------- helpers
 
+# ---------------------------------------------------------------- drawing in fine resolution
+
+def pick_sharpness():
+    """2: everything is drawn with twice the resolution, 1: as in V3, for slow devices. sharp=0 or 1 in the page address (or
+    --sharp=0) overrides what the game noted after running slowly on this device (see Game.watch_speed)."""
+    args = ' '.join(sys.argv)
+    if WEB:
+        import platform
+        args = str(platform.window.location.search)
+    if "sharp=" in args:
+        return 1 if "sharp=0" in args else 2
+    if WEB:
+        try:
+            return 1 if str(platform.window.localStorage.getItem('tankarena.v4.sharp')) == '0' else 2
+        except Exception:
+            pass
+    return 2
+
+
+Q = pick_sharpness()
+
+
+class Pic:
+    """A surface with Q x Q pixels per unit. The whole game draws and measures in units of the 1280 wide picture; only this class
+    and `draw`, `transform` and `Font` below know about the finer pixels in `s`."""
+    __slots__ = ('s',)
+
+    def __init__(self, size, flags=0):
+        self.s = pygame.Surface((max(1, round(size[0] * Q)), max(1, round(size[1] * Q))), flags)
+
+    @classmethod
+    def of(cls, surface):
+        pic = cls.__new__(cls)
+        pic.s = surface
+        return pic
+
+    def blit(self, pic, pos, area=None, special_flags=0):
+        if area is not None:
+            area = scaled(area)
+        self.s.blit(pic.s, (round(pos[0] * Q), round(pos[1] * Q)), area, special_flags)
+
+    def fill(self, color, rect=None, special_flags=0):
+        self.s.fill(color, None if rect is None else scaled(rect), special_flags)
+
+    def get_size(self):
+        return self.s.get_width() / Q, self.s.get_height() / Q
+
+    def get_width(self):
+        return self.s.get_width() / Q
+
+    def get_height(self):
+        return self.s.get_height() / Q
+
+    def get_rect(self, **where):
+        rect = pygame.FRect(0, 0, *self.get_size())
+        for name, value in where.items():
+            setattr(rect, name, value)
+        return rect
+
+    def copy(self):
+        return Pic.of(self.s.copy())
+
+    def convert(self):
+        return Pic.of(self.s.convert())
+
+    def convert_alpha(self):
+        return Pic.of(self.s.convert_alpha())
+
+    def set_alpha(self, alpha):
+        self.s.set_alpha(alpha)
+
+    def set_clip(self, rect):
+        self.s.set_clip(None if rect is None else scaled(rect))
+
+
+def scaled(rect):
+    x, y, w, h = rect
+    left, top = round(x * Q), round(y * Q)
+    return pygame.Rect(left, top, max(1, round((x + w) * Q) - left) if w > 0 else 0, max(1, round((y + h) * Q) - top) if h > 0 else 0)
+
+
+class draw:
+    """pygame.draw in units."""
+    @staticmethod
+    def rect(dst, color, rect, width=0, border_radius=-1, **corners):
+        pygame.draw.rect(dst.s, color, scaled(rect), round(width * Q), round(border_radius * Q) if border_radius > 0 else -1,
+                         **{name: round(v * Q) for name, v in corners.items()})
+
+    @staticmethod
+    def circle(dst, color, center, radius, width=0):
+        pygame.draw.circle(dst.s, color, (center[0] * Q, center[1] * Q), radius * Q, round(width * Q))
+
+    @staticmethod
+    def ellipse(dst, color, rect, width=0):
+        pygame.draw.ellipse(dst.s, color, scaled(rect), round(width * Q))
+
+    @staticmethod
+    def arc(dst, color, rect, start, stop, width=1):
+        pygame.draw.arc(dst.s, color, scaled(rect), start, stop, max(1, round(width * Q)))
+
+    @staticmethod
+    def line(dst, color, a, b, width=1):
+        pygame.draw.line(dst.s, color, (a[0] * Q, a[1] * Q), (b[0] * Q, b[1] * Q), max(1, round(width * Q)))
+
+    @staticmethod
+    def lines(dst, color, closed, points, width=1):
+        pygame.draw.lines(dst.s, color, closed, [(x * Q, y * Q) for x, y in points], max(1, round(width * Q)))
+
+    @staticmethod
+    def polygon(dst, color, points, width=0):
+        pygame.draw.polygon(dst.s, color, [(x * Q, y * Q) for x, y in points], round(width * Q))
+
+
+class transform:
+    """pygame.transform in units."""
+    @staticmethod
+    def smoothscale(pic, size):
+        return Pic.of(pygame.transform.smoothscale(pic.s, (max(1, round(size[0] * Q)), max(1, round(size[1] * Q)))))
+
+    @staticmethod
+    def rotate(pic, angle):
+        return Pic.of(pygame.transform.rotate(pic.s, angle))
+
+    @staticmethod
+    def rotozoom(pic, angle, scale):
+        return Pic.of(pygame.transform.rotozoom(pic.s, angle, scale))
+
+    @staticmethod
+    def flip(pic, x, y):
+        return Pic.of(pygame.transform.flip(pic.s, x, y))
+
+
+class Font:
+    """The game's font in units. All positions were laid out for pygame's own font, so the letters are cut to its lines."""
+    def __init__(self, size):
+        self.font = pygame.font.Font(os.path.join(ART, 'font.ttf'), round(size * Q * 0.65))
+        old = pygame.font.Font(None, size * Q)
+        self.drop, self.height = self.font.get_ascent() - old.get_ascent(), old.get_height()
+
+    def render(self, text, antialias, color):
+        img = self.font.render(text, antialias, color)
+        out = pygame.Surface((img.get_width(), self.height), pygame.SRCALPHA)
+        out.blit(img, (0, -self.drop))
+        return Pic.of(out)
+
+    def size(self, text):
+        return self.font.size(text)[0] / Q, self.height / Q
+
+    def get_linesize(self):
+        return self.height / Q
+
+    def get_height(self):
+        return self.height / Q
+
+
+ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art')      # painted by tools/make_art.py, two pixels per unit
+_art_cache = {}
+
+
+def art(name):
+    """A picture from art/. Pictures with transparency are png, except the additive ones (fire, glow)."""
+    pic = _art_cache.get(name)
+    if pic is None:
+        img = pygame.image.load(os.path.join(ART, name))
+        img = img.convert_alpha() if img.get_flags() & pygame.SRCALPHA else img.convert()
+        if Q == 1:
+            img = pygame.transform.smoothscale(img, (max(1, img.get_width() // 2), max(1, img.get_height() // 2)))
+        pic = _art_cache[name] = Pic.of(img)
+    return pic
+
+
+def soft_tile(color, alpha, grow, blur):
+    """A blurred square, `grow` units larger than a tile on each side: shadows and shores."""
+    pad = grow + blur * 2
+    s = pygame.Surface((round((T + 2 * pad) * Q),) * 2, pygame.SRCALPHA)
+    s.fill((*color, 0))
+    pygame.draw.rect(s, (*color, alpha), [round(v * Q) for v in (pad - grow, pad - grow, T + 2 * grow, T + 2 * grow)], border_radius=round(6 * Q))
+    return Pic.of(pygame.transform.gaussian_blur(s, round(blur * Q))).convert_alpha(), pad
+
+
+def lit(pic):
+    """Light from above on an older, flat sprite, and a dark edge so that it stands out from the ground."""
+    s = pic.s
+    w, h = s.get_size()
+    shade = pygame.Surface((1, 3))
+    for y, v in enumerate((255, 225, 120)):
+        shade.set_at((0, y), (v, v, min(255, v + 12)))
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    edge = pygame.mask.from_surface(s, 90).to_surface(setcolor=(12, 14, 18, 200), unsetcolor=(0, 0, 0, 0))
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        out.blit(edge, (dx, dy))
+    top = s.copy()
+    top.blit(pygame.transform.smoothscale(shade, (w, h)), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+    out.blit(top, (0, 0))
+    return Pic.of(out)
+
+
 def clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
 
@@ -301,7 +498,8 @@ def apply_deadzone(x, y, dz=DEADZONE):
 
 
 def blit_center(dst, surf, x, y):
-    dst.blit(surf, surf.get_rect(center=(round(x), round(y))))
+    s = surf.s
+    dst.s.blit(s, (round(x * Q - s.get_width() / 2), round(y * Q - s.get_height() / 2)))
 
 
 def tile_center(c, r):
@@ -313,15 +511,17 @@ _glow_cache = {}
 
 def add_glow(dst, color, x, y, radius):
     """Additive radial light. Sprites are cached per (color, radius)."""
-    radius = max(2, int(radius))
+    radius = max(4, round(radius / 2) * 2)
+    color = tuple(min(255, int(c / 16 + 0.5) * 16) for c in color)
+    if not any(color):
+        return
     key = (color, radius)
     s = _glow_cache.get(key)
     if s is None:
-        s = pygame.Surface((radius * 2, radius * 2))
-        for i in range(radius, 0, -1):
-            k = (1 - i / radius) ** 2
-            pygame.draw.circle(s, (int(color[0] * k), int(color[1] * k), int(color[2] * k)), (radius, radius), i)
-        s = s.convert()
+        if len(_glow_cache) > 500:
+            _glow_cache.clear()
+        s = transform.smoothscale(art('glow.png'), (radius * 2, radius * 2))
+        s.fill(color, special_flags=pygame.BLEND_RGB_MULT)
         _glow_cache[key] = s
     dst.blit(s, (x - radius, y - radius), special_flags=pygame.BLEND_RGB_ADD)
 
@@ -331,8 +531,8 @@ def make_vignette():
     for y in range(36):
         for x in range(64):
             d = math.hypot((x - 31.5) / 32, (y - 17.5) / 18)
-            v.set_at((x, y), (0, 0, 0, int(clamp((d - 0.55) / 0.65, 0, 1) ** 1.5 * 160)))
-    return pygame.transform.smoothscale(v, (W, H - HUD)).convert_alpha()
+            v.set_at((x, y), (0, 0, 0, int(clamp((d - 0.55) / 0.65, 0, 1) ** 1.5 * 105)))
+    return transform.smoothscale(Pic.of(v), (W, H - HUD)).convert_alpha()
 
 
 # ---------------------------------------------------------------- math questions
@@ -721,60 +921,23 @@ SS = 3   # sprites are drawn at 3x and smooth-scaled down for antialiased edges
 
 
 def make_tank_sprites(color):
-    dark = tuple(int(c * 0.5) for c in color)
-    shade = tuple(int(c * 0.75) for c in color)
-    light = tuple(min(255, int(c * 1.2) + 35) for c in color)
-    S = SS
-
-    def R(x, y, w, h):
-        return (x * S, y * S, w * S, h * S)
-
-    def body_frame(phase):
-        b = pygame.Surface((40 * S, 40 * S), pygame.SRCALPHA)
-        for ty in (2, 29):
-            pygame.draw.rect(b, (28, 28, 32), R(1, ty, 38, 9), border_radius=3 * S)
-            for x in range(-4, 44, 4):
-                xx = x - phase
-                if 2 <= xx <= 37:
-                    pygame.draw.rect(b, (78, 78, 84), R(xx, ty + 1, 1.5, 7))
-            pygame.draw.rect(b, (60, 60, 66), R(1, ty, 38, 9), S, border_radius=3 * S)
-            for wx in (6, 14, 22, 30):   # road wheels peeking through
-                pygame.draw.circle(b, (50, 50, 56), (wx * S + S, (ty + 4.5) * S), 2 * S)
-        pygame.draw.rect(b, dark, R(4, 7, 32, 26), border_radius=5 * S)
-        pygame.draw.rect(b, color, R(5, 8, 30, 24), border_radius=5 * S)
-        pygame.draw.rect(b, light, R(6, 9, 28, 4), border_radius=3 * S)
-        pygame.draw.rect(b, shade, R(6, 27, 28, 4), border_radius=3 * S)
-        for i in range(4):   # engine grille at the back
-            pygame.draw.rect(b, dark, R(8 + i * 2.5, 14, 1.2, 12))
-        pygame.draw.rect(b, light, R(31, 11, 3, 18), border_radius=S)
-        pygame.draw.circle(b, (255, 245, 200), (33 * S, 12 * S), S)   # headlights
-        pygame.draw.circle(b, (255, 245, 200), (33 * S, 28 * S), S)
-        return pygame.transform.smoothscale(b, (40, 40)).convert_alpha()
-
-    turret = pygame.Surface((60 * S, 60 * S), pygame.SRCALPHA)
-    c = 30 * S
-    pygame.draw.rect(turret, dark, (c, c - 3 * S, 22 * S, 6 * S), border_radius=S)
-    pygame.draw.rect(turret, shade, (c, c - 2 * S, 21 * S, 2 * S))
-    pygame.draw.rect(turret, (40, 40, 46), (c + 19 * S, c - 4 * S, 6 * S, 8 * S), border_radius=S)
-    pygame.draw.circle(turret, dark, (c, c), 11 * S)
-    pygame.draw.circle(turret, color, (c, c), 9.5 * S)
-    pygame.draw.circle(turret, light, (c - 2 * S, c - 2 * S), 5 * S)
-    pygame.draw.circle(turret, color, (c - S, c - S), 4.5 * S)
-    pygame.draw.circle(turret, dark, (c - 3 * S, c + 3 * S), 2.5 * S)   # hatch
-    turret = pygame.transform.smoothscale(turret, (60, 60)).convert_alpha()
+    i = next(i for i, (c, _) in enumerate(PLAYER_COLORS) if c == color)
+    turret = art(f'turret{i}.png')
 
     def tinted(src, rgba, flag):
         s = src.copy()
         s.fill(rgba, special_flags=flag)
         return s
 
-    bodies = [body_frame(p) for p in range(4)]
+    bodies = [art(f'tank{i}{p}.png') for p in range(4)]
     body = bodies[0]
+    shadow = Pic((52, 52), pygame.SRCALPHA)
+    shadow.blit(tinted(body, (0, 0, 0, 130), pygame.BLEND_RGBA_MIN), (6, 6))
     return {
         'bodies': bodies,
         'body': body,
         'turret': turret,
-        'shadow': tinted(body, (0, 0, 0, 90), pygame.BLEND_RGBA_MIN),
+        'shadow': Pic.of(pygame.transform.gaussian_blur(shadow.s, 2 * Q)),
         'body_white': tinted(body, (255, 255, 255, 0), pygame.BLEND_RGBA_MAX),
         'turret_white': tinted(turret, (255, 255, 255, 0), pygame.BLEND_RGBA_MAX),
         'wreck': tinted(body, (70, 62, 55, 255), pygame.BLEND_RGBA_MULT),
@@ -787,19 +950,19 @@ def make_ghoul_sprites(kind, scale=1):
     `scale` > 1 draws them that many times larger, for the game over portrait."""
     S = SS if scale == 1 else 2 * scale
     N = 28 if kind in ELF_KINDS else 34
-    s = pygame.Surface((N * S, N * S), pygame.SRCALPHA)
+    s = Pic((N * S, N * S), pygame.SRCALPHA)
 
     def C(x, y, r, col):
-        pygame.draw.circle(s, col, (x * S, y * S), r * S)
+        draw.circle(s, col, (x * S, y * S), r * S)
 
     def E(x, y, w, h, col):
-        pygame.draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
+        draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
 
     def Rr(x, y, w, h, col, br=0):
-        pygame.draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=int(br * S))
+        draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=int(br * S))
 
     def P(pts, col):
-        pygame.draw.polygon(s, col, [(x * S, y * S) for x, y in pts])
+        draw.polygon(s, col, [(x * S, y * S) for x, y in pts])
 
     if kind == 'mummy':
         band, dark = (222, 208, 165), (160, 145, 105)
@@ -808,7 +971,7 @@ def make_ghoul_sprites(kind, scale=1):
         E(8, 12, 18, 20, band)
         C(17, 11, 8, band)
         for y in (5, 9, 15, 20, 25, 29):
-            pygame.draw.line(s, dark, (9 * S, y * S), (25 * S, (y + 2) * S), S)
+            draw.line(s, dark, (9 * S, y * S), (25 * S, (y + 2) * S), S)
         Rr(10, 9, 14, 4, (45, 32, 20), 2)
         C(14, 11, 1.6, (255, 230, 80))
         C(20, 11, 1.6, (255, 230, 80))
@@ -827,7 +990,7 @@ def make_ghoul_sprites(kind, scale=1):
         C(20, 11, 1.7, (240, 240, 215))
         C(14, 10, 1, (20, 0, 0))
         C(20, 11, 0.8, (20, 0, 0))
-        pygame.draw.line(s, (70, 30, 30), (13 * S, 15 * S), (21 * S, 14 * S), S)
+        draw.line(s, (70, 30, 30), (13 * S, 15 * S), (21 * S, 14 * S), S)
     elif kind == 'vampire':
         cape, lining, skin = (30, 20, 40), (150, 20, 35), (225, 220, 235)
         P([(17, 7), (32, 32), (2, 32)], cape)
@@ -879,17 +1042,17 @@ def make_ghoul_sprites(kind, scale=1):
             C(23.5, 2, 1.6, (245, 205, 60))
         elif kind == 'candy':      # red and white stripes, with a candy cane
             legs((60, 140, 70), (35, 35, 40))
-            pygame.draw.lines(s, (250, 250, 250), False, [(x * S, y * S) for x, y in
+            draw.lines(s, (250, 250, 250), False, [(x * S, y * S) for x, y in
                               ((24, 25), (24, 12), (24.6, 10.5), (26, 10), (27.2, 10.7), (27.4, 12.5))], int(1.6 * S))
             for y in (13.5, 17, 20.5, 24):
-                pygame.draw.line(s, (220, 40, 50), (23.2 * S, y * S), (24.8 * S, (y - 1) * S), int(0.8 * S))
+                draw.line(s, (220, 40, 50), (23.2 * S, y * S), (24.8 * S, (y - 1) * S), int(0.8 * S))
             body((215, 45, 55))
             for x in (10, 13.5, 17):
-                pygame.draw.line(s, (250, 250, 250), (x * S, 15 * S), ((x + 1.5) * S, 23 * S), int(1.1 * S))
+                draw.line(s, (250, 250, 250), (x * S, 15 * S), ((x + 1.5) * S, 23 * S), int(1.1 * S))
             face()
             P([(8.5, 8), (19.5, 8), (14, 0.5)], (215, 45, 55))
-            pygame.draw.line(s, (250, 250, 250), (10.5 * S, 5.5 * S), (17.5 * S, 5.5 * S), int(1.3 * S))
-            pygame.draw.line(s, (250, 250, 250), (12.3 * S, 3 * S), (15.7 * S, 3 * S), int(1.1 * S))
+            draw.line(s, (250, 250, 250), (10.5 * S, 5.5 * S), (17.5 * S, 5.5 * S), int(1.3 * S))
+            draw.line(s, (250, 250, 250), (12.3 * S, 3 * S), (15.7 * S, 3 * S), int(1.1 * S))
             Rr(8, 6.8, 12, 2.6, (245, 245, 245), 1)
         elif kind == 'frost':      # winter parka with a fur hood and a scarf
             legs((60, 80, 140), (235, 240, 250))
@@ -938,7 +1101,7 @@ def make_ghoul_sprites(kind, scale=1):
         E(18.5, 9, 4, 6, eye)
         E(15, 16, 4, 5, eye)
 
-    base = pygame.transform.smoothscale(s, (N * scale, N * scale)).convert_alpha()
+    base = lit(transform.smoothscale(s, (N * scale, N * scale))).convert_alpha()
     white = base.copy()
     white.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
     slow = base.copy()
@@ -946,25 +1109,25 @@ def make_ghoul_sprites(kind, scale=1):
     out = {}
     for name, img in (('base', base), ('white', white), ('slow', slow)):
         out[(name, 1)] = img
-        out[(name, -1)] = pygame.transform.flip(img, True, False)
+        out[(name, -1)] = transform.flip(img, True, False)
     return out
 
 
 def make_gift_sprite(col, ribbon, size):
     """A wrapped present with a bow, `size` px square."""
     u = SS * size / 20
-    g = pygame.Surface((round(20 * u), round(20 * u)), pygame.SRCALPHA)
+    g = Pic((round(20 * u), round(20 * u)), pygame.SRCALPHA)
     dark = tuple(int(c * 0.72) for c in col)
     light = tuple(min(255, int(c * 1.15) + 25) for c in col)
-    pygame.draw.rect(g, dark, (2 * u, 8 * u, 16 * u, 11 * u), border_radius=int(u))
-    pygame.draw.rect(g, col, (2 * u, 8 * u, 16 * u, 8 * u))
-    pygame.draw.rect(g, light, (1 * u, 5.5 * u, 18 * u, 4 * u), border_radius=int(u))
-    pygame.draw.rect(g, ribbon, (8.8 * u, 5.5 * u, 2.4 * u, 13.5 * u))
-    pygame.draw.rect(g, ribbon, (2 * u, 11.5 * u, 16 * u, 2.2 * u))
-    pygame.draw.ellipse(g, ribbon, (4.5 * u, 1.5 * u, 5.5 * u, 4.5 * u))
-    pygame.draw.ellipse(g, ribbon, (10 * u, 1.5 * u, 5.5 * u, 4.5 * u))
-    pygame.draw.circle(g, tuple(int(c * 0.8) for c in ribbon), (10 * u, 5 * u), 1.6 * u)
-    return pygame.transform.smoothscale(g, (size, size)).convert_alpha()
+    draw.rect(g, dark, (2 * u, 8 * u, 16 * u, 11 * u), border_radius=int(u))
+    draw.rect(g, col, (2 * u, 8 * u, 16 * u, 8 * u))
+    draw.rect(g, light, (1 * u, 5.5 * u, 18 * u, 4 * u), border_radius=int(u))
+    draw.rect(g, ribbon, (8.8 * u, 5.5 * u, 2.4 * u, 13.5 * u))
+    draw.rect(g, ribbon, (2 * u, 11.5 * u, 16 * u, 2.2 * u))
+    draw.ellipse(g, ribbon, (4.5 * u, 1.5 * u, 5.5 * u, 4.5 * u))
+    draw.ellipse(g, ribbon, (10 * u, 1.5 * u, 5.5 * u, 4.5 * u))
+    draw.circle(g, tuple(int(c * 0.8) for c in ribbon), (10 * u, 5 * u), 1.6 * u)
+    return transform.smoothscale(g, (size, size)).convert_alpha()
 
 
 def make_boss_sprites(kind, scale=1):
@@ -972,22 +1135,22 @@ def make_boss_sprites(kind, scale=1):
     `scale` > 1 draws them that many times larger, for the game over portrait."""
     S = SS if scale == 1 else 2 * scale
     N = 58 if kind in FLYING_BOSSES else 52
-    s = pygame.Surface((N * S, N * S), pygame.SRCALPHA)
+    s = Pic((N * S, N * S), pygame.SRCALPHA)
 
     def C(x, y, r, col):
-        pygame.draw.circle(s, col, (x * S, y * S), r * S)
+        draw.circle(s, col, (x * S, y * S), r * S)
 
     def E(x, y, w, h, col):
-        pygame.draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
+        draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
 
     def Rr(x, y, w, h, col, br=0):
-        pygame.draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=br * S)
+        draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=br * S)
 
     def P(pts, col):
-        pygame.draw.polygon(s, col, [(x * S, y * S) for x, y in pts])
+        draw.polygon(s, col, [(x * S, y * S) for x, y in pts])
 
     def L(pts, col, w):
-        pygame.draw.lines(s, col, False, [(x * S, y * S) for x, y in pts], int(w * S))
+        draw.lines(s, col, False, [(x * S, y * S) for x, y in pts], int(w * S))
 
     extra = {}
     if kind == 'knight':
@@ -997,8 +1160,8 @@ def make_boss_sprites(kind, scale=1):
         Rr(28, 37, 7, 12, dark, 2)
         Rr(13, 21, 26, 20, steel, 6)
         Rr(15, 23, 22, 4, light, 2)
-        pygame.draw.line(s, (170, 110, 240), (26 * S, 28 * S), (26 * S, 38 * S), S)   # cursed rune
-        pygame.draw.line(s, (170, 110, 240), (22 * S, 32 * S), (30 * S, 32 * S), S)
+        draw.line(s, (170, 110, 240), (26 * S, 28 * S), (26 * S, 38 * S), S)   # cursed rune
+        draw.line(s, (170, 110, 240), (22 * S, 32 * S), (30 * S, 32 * S), S)
         Rr(7, 23, 7, 14, dark, 3)
         Rr(38, 23, 7, 14, dark, 3)
         P([(17, 9), (9, 0), (20, 6)], (225, 215, 190))                   # horns
@@ -1008,13 +1171,13 @@ def make_boss_sprites(kind, scale=1):
         Rr(17, 12, 18, 4, (15, 12, 20), 1)                               # visor slit
         C(22, 14, 1.6, (255, 70, 60))
         C(30, 14, 1.6, (255, 70, 60))
-        sw = pygame.Surface((36 * S, 36 * S), pygame.SRCALPHA)
-        pygame.draw.polygon(sw, (205, 210, 228), [(16 * S, 5 * S), (18 * S, 0), (20 * S, 5 * S), (20 * S, 25 * S), (16 * S, 25 * S)])
-        pygame.draw.line(sw, (160, 100, 235), (18 * S, 6 * S), (18 * S, 23 * S), S)
-        pygame.draw.rect(sw, (205, 165, 60), (10 * S, 25 * S, 16 * S, 3 * S), border_radius=S)
-        pygame.draw.rect(sw, (90, 55, 30), (17 * S, 28 * S, 2 * S, 5 * S))
-        pygame.draw.circle(sw, (205, 165, 60), (18 * S, 34 * S), 2 * S)
-        extra['sword'] = pygame.transform.smoothscale(sw, (36 * scale, 36 * scale)).convert_alpha()
+        sw = Pic((36 * S, 36 * S), pygame.SRCALPHA)
+        draw.polygon(sw, (205, 210, 228), [(16 * S, 5 * S), (18 * S, 0), (20 * S, 5 * S), (20 * S, 25 * S), (16 * S, 25 * S)])
+        draw.line(sw, (160, 100, 235), (18 * S, 6 * S), (18 * S, 23 * S), S)
+        draw.rect(sw, (205, 165, 60), (10 * S, 25 * S, 16 * S, 3 * S), border_radius=S)
+        draw.rect(sw, (90, 55, 30), (17 * S, 28 * S, 2 * S, 5 * S))
+        draw.circle(sw, (205, 165, 60), (18 * S, 34 * S), 2 * S)
+        extra['sword'] = transform.smoothscale(sw, (36 * scale, 36 * scale)).convert_alpha()
     elif kind == 'spider':
         leg = (40, 22, 48)
         for side in (-1, 1):
@@ -1046,13 +1209,13 @@ def make_boss_sprites(kind, scale=1):
         for i in range(SNAKE_SEGMENTS):
             r = 13 - 6 * i / (SNAKE_SEGMENTS - 1)
             n = int(r * 2 + 4)
-            g = pygame.Surface((n * S, n * S), pygame.SRCALPHA)
+            g = Pic((n * S, n * S), pygame.SRCALPHA)
             c = n * S / 2
-            pygame.draw.circle(g, (60, 120, 42), (c, c), r * S)
-            pygame.draw.circle(g, (95, 175, 62), (c, c), (r - 1.3) * S)
-            pygame.draw.polygon(g, (55, 115, 40), [(c - r * 0.55 * S, c), (c, c - r * 0.55 * S), (c + r * 0.55 * S, c), (c, c + r * 0.55 * S)])
-            pygame.draw.circle(g, (150, 210, 110), (c - r * 0.35 * S, c - r * 0.4 * S), r * 0.25 * S)
-            segs.append(pygame.transform.smoothscale(g, (n * scale, n * scale)).convert_alpha())
+            draw.circle(g, (60, 120, 42), (c, c), r * S)
+            draw.circle(g, (95, 175, 62), (c, c), (r - 1.3) * S)
+            draw.polygon(g, (55, 115, 40), [(c - r * 0.55 * S, c), (c, c - r * 0.55 * S), (c + r * 0.55 * S, c), (c, c + r * 0.55 * S)])
+            draw.circle(g, (150, 210, 110), (c - r * 0.35 * S, c - r * 0.4 * S), r * 0.25 * S)
+            segs.append(transform.smoothscale(g, (n * scale, n * scale)).convert_alpha())
         extra['segs'] = segs
         extra['segs_white'] = []
         for g in segs:
@@ -1063,7 +1226,7 @@ def make_boss_sprites(kind, scale=1):
         L([(5, 44), (54, 40)], (120, 80, 40), 3)                         # broom
         P([(0, 38), (10, 41), (11, 46), (1, 51)], (215, 185, 95))
         for k in range(4):
-            pygame.draw.line(s, (170, 140, 60), (2 * S, (40 + k * 3) * S), (10 * S, (42 + k) * S), S)
+            draw.line(s, (170, 140, 60), (2 * S, (40 + k * 3) * S), (10 * S, (42 + k) * S), S)
         P([(23, 23), (37, 23), (42, 43), (19, 44)], (105, 40, 145))       # dress
         Rr(36, 27, 9, 4, (105, 40, 145), 2)                              # arm on the broom
         C(45, 30, 2.5, (150, 215, 110))
@@ -1077,17 +1240,17 @@ def make_boss_sprites(kind, scale=1):
         P([(23, 11), (38, 11), (35, 3), (28, -1)], (28, 22, 34))
         P([(28, -1), (35, 3), (22, 2)], (28, 22, 34))
         Rr(23, 8, 15, 2.5, (120, 50, 160))
-        cat = pygame.Surface((26 * S, 26 * S), pygame.SRCALPHA)
+        cat = Pic((26 * S, 26 * S), pygame.SRCALPHA)
         fur = (32, 30, 38)
-        pygame.draw.circle(cat, fur, (13 * S, 16 * S), 8 * S)
-        pygame.draw.circle(cat, fur, (13 * S, 9 * S), 6 * S)
-        pygame.draw.polygon(cat, fur, [(8 * S, 7 * S), (8 * S, 1 * S), (12 * S, 5 * S)])
-        pygame.draw.polygon(cat, fur, [(18 * S, 7 * S), (18 * S, 1 * S), (14 * S, 5 * S)])
-        pygame.draw.circle(cat, (200, 240, 80), (10.5 * S, 9 * S), 1.6 * S)
-        pygame.draw.circle(cat, (200, 240, 80), (15.5 * S, 9 * S), 1.6 * S)
-        pygame.draw.lines(cat, fur, False, [(20 * S, 20 * S), (24 * S, 16 * S), (24 * S, 10 * S)], int(2 * S))
-        pygame.draw.circle(cat, (255, 170, 40), (24 * S, 9 * S), 1.8 * S)  # lit fuse
-        extra['cat'] = pygame.transform.smoothscale(cat, (26 * scale, 26 * scale)).convert_alpha()
+        draw.circle(cat, fur, (13 * S, 16 * S), 8 * S)
+        draw.circle(cat, fur, (13 * S, 9 * S), 6 * S)
+        draw.polygon(cat, fur, [(8 * S, 7 * S), (8 * S, 1 * S), (12 * S, 5 * S)])
+        draw.polygon(cat, fur, [(18 * S, 7 * S), (18 * S, 1 * S), (14 * S, 5 * S)])
+        draw.circle(cat, (200, 240, 80), (10.5 * S, 9 * S), 1.6 * S)
+        draw.circle(cat, (200, 240, 80), (15.5 * S, 9 * S), 1.6 * S)
+        draw.lines(cat, fur, False, [(20 * S, 20 * S), (24 * S, 16 * S), (24 * S, 10 * S)], int(2 * S))
+        draw.circle(cat, (255, 170, 40), (24 * S, 9 * S), 1.8 * S)  # lit fuse
+        extra['cat'] = transform.smoothscale(cat, (26 * scale, 26 * scale)).convert_alpha()
     if kind == 'santa':           # in his sleigh, with the sack of presents behind him
         red, fur, skin, gold = (210, 35, 42), (248, 248, 248), (250, 208, 178), (240, 195, 65)
         C(13, 25, 9.5, (150, 105, 60))                                   # sack
@@ -1105,7 +1268,7 @@ def make_boss_sprites(kind, scale=1):
         C(26.2, 15.6, 1.4, (240, 140, 130))                              # rosy cheeks
         C(35.8, 15.6, 1.4, (240, 140, 130))
         for ex in (28.6, 33.4):                                          # laughing eyes
-            pygame.draw.arc(s, (60, 35, 30), ((ex - 1.4) * S, 12.2 * S, 2.8 * S, 2.2 * S), 0.3, math.pi - 0.3, max(1, int(0.8 * S)))
+            draw.arc(s, (60, 35, 30), ((ex - 1.4) * S, 12.2 * S, 2.8 * S, 2.2 * S), 0.3, math.pi - 0.3, max(1, int(0.8 * S)))
         E(26.5, 16.6, 9, 3.4, fur)                                       # moustache
         C(31, 16.3, 1.7, (238, 140, 125))                                # nose
         P([(23.5, 10), (38.5, 10), (34, 3), (27, 1.5), (19, 5.5)], red)  # hat, flopping back
@@ -1118,29 +1281,29 @@ def make_boss_sprites(kind, scale=1):
         L([(2, 47.5), (5, 50.5), (47, 50.5), (54, 45)], gold, 2)          # runner
         extra['gifts'] = [make_gift_sprite(c, r, 18 * scale) for c, r in GIFT_LOOKS]
 
-    base = pygame.transform.smoothscale(s, (N * scale, N * scale)).convert_alpha()
+    base = lit(transform.smoothscale(s, (N * scale, N * scale))).convert_alpha()
     white = base.copy()
     white.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
     out = dict(extra)
     for name, img in (('base', base), ('white', white)):
         out[(name, 1)] = img
-        out[(name, -1)] = pygame.transform.flip(img, True, False)
+        out[(name, -1)] = transform.flip(img, True, False)
     return out
 
 
 def make_santa_portrait():
     """The laughing Santa for the game over screen: round, rosy and jolly, in red and white fur."""
     S = 4
-    s = pygame.Surface((160 * S, 180 * S), pygame.SRCALPHA)
+    s = Pic((160 * S, 180 * S), pygame.SRCALPHA)
 
     def C(x, y, r, col):
-        pygame.draw.circle(s, col, (x * S, y * S), r * S)
+        draw.circle(s, col, (x * S, y * S), r * S)
 
     def E(x, y, w, h, col):
-        pygame.draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
+        draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
 
     def Rr(x, y, w, h, col, br=0):
-        pygame.draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=int(br * S))
+        draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=int(br * S))
 
     red, dark_red, fur, shade = (210, 32, 40), (150, 18, 26), (252, 252, 252), (205, 210, 225)
     skin, rosy = (250, 212, 182), (240, 128, 118)
@@ -1163,7 +1326,7 @@ def make_santa_portrait():
     C(61, 92, 8.5, rosy)                                                 # cheeks
     C(99, 92, 8.5, rosy)
     for ex in (68, 92):                                                  # eyes squeezed shut with laughing
-        pygame.draw.arc(s, (70, 40, 32), ((ex - 7) * S, 72 * S, 14 * S, 11 * S), 0.25, math.pi - 0.25, int(2.4 * S))
+        draw.arc(s, (70, 40, 32), ((ex - 7) * S, 72 * S, 14 * S, 11 * S), 0.25, math.pi - 0.25, int(2.4 * S))
     E(55, 63, 24, 9, fur)                                                # eyebrows
     E(81, 63, 24, 9, fur)
     E(64, 99, 32, 25, (110, 18, 28))                                     # mouth, wide open
@@ -1176,129 +1339,71 @@ def make_santa_portrait():
     C(80, 87, 7.5, (238, 145, 130))                                      # nose
     C(77.5, 84.5, 2.6, (255, 205, 195))
     pts = [(46, 62), (52, 32), (70, 16), (96, 16), (120, 30), (138, 50), (128, 56), (112, 42), (114, 62)]
-    pygame.draw.polygon(s, red, [(x * S, y * S) for x, y in pts])        # hat, flopping over to the side
-    pygame.draw.polygon(s, dark_red, [(x * S, y * S) for x, y in ((120, 30), (138, 50), (128, 56), (112, 42))])
+    draw.polygon(s, red, [(x * S, y * S) for x, y in pts])        # hat, flopping over to the side
+    draw.polygon(s, dark_red, [(x * S, y * S) for x, y in ((120, 30), (138, 50), (128, 56), (112, 42))])
     Rr(38, 55, 84, 18, shade, 9)
     Rr(38, 52, 84, 18, fur, 9)
     C(137, 56, 12, shade)
     C(136, 54, 11.5, fur)
-    return pygame.transform.smoothscale(s, (440, 495)).convert_alpha()
+    return transform.smoothscale(s, (440, 495)).convert_alpha()
 
 
 def make_rider_sprite():
     """Top-down Ghost Rider on his motorcycle, facing +x."""
     S = SS
-    s = pygame.Surface((38 * S, 24 * S), pygame.SRCALPHA)
-    pygame.draw.ellipse(s, (18, 18, 20), (1 * S, 8 * S, 11 * S, 8 * S))       # back wheel
-    pygame.draw.ellipse(s, (18, 18, 20), (27 * S, 8.5 * S, 10 * S, 7 * S))    # front wheel
-    pygame.draw.rect(s, (90, 20, 15), (8 * S, 8 * S, 22 * S, 8 * S), border_radius=3 * S)
-    pygame.draw.rect(s, (190, 190, 200), (19 * S, 9.5 * S, 7 * S, 5 * S), border_radius=2 * S)   # chrome tank
-    pygame.draw.line(s, (160, 160, 170), (28 * S, 3 * S), (28 * S, 21 * S), int(1.6 * S))          # handlebars
-    pygame.draw.ellipse(s, (35, 28, 26), (11 * S, 4 * S, 11 * S, 16 * S))     # leather jacket
-    pygame.draw.line(s, (35, 28, 26), (18 * S, 6 * S), (28 * S, 4 * S), int(2.4 * S))
-    pygame.draw.line(s, (35, 28, 26), (18 * S, 18 * S), (28 * S, 20 * S), int(2.4 * S))
-    pygame.draw.circle(s, (240, 235, 215), (18 * S, 12 * S), 4.2 * S)         # skull
-    pygame.draw.circle(s, (20, 10, 10), (20 * S, 10.5 * S), 1 * S)
-    pygame.draw.circle(s, (20, 10, 10), (20 * S, 13.5 * S), 1 * S)
+    s = Pic((38 * S, 24 * S), pygame.SRCALPHA)
+    draw.ellipse(s, (18, 18, 20), (1 * S, 8 * S, 11 * S, 8 * S))       # back wheel
+    draw.ellipse(s, (18, 18, 20), (27 * S, 8.5 * S, 10 * S, 7 * S))    # front wheel
+    draw.rect(s, (90, 20, 15), (8 * S, 8 * S, 22 * S, 8 * S), border_radius=3 * S)
+    draw.rect(s, (190, 190, 200), (19 * S, 9.5 * S, 7 * S, 5 * S), border_radius=2 * S)   # chrome tank
+    draw.line(s, (160, 160, 170), (28 * S, 3 * S), (28 * S, 21 * S), int(1.6 * S))          # handlebars
+    draw.ellipse(s, (35, 28, 26), (11 * S, 4 * S, 11 * S, 16 * S))     # leather jacket
+    draw.line(s, (35, 28, 26), (18 * S, 6 * S), (28 * S, 4 * S), int(2.4 * S))
+    draw.line(s, (35, 28, 26), (18 * S, 18 * S), (28 * S, 20 * S), int(2.4 * S))
+    draw.circle(s, (240, 235, 215), (18 * S, 12 * S), 4.2 * S)         # skull
+    draw.circle(s, (20, 10, 10), (20 * S, 10.5 * S), 1 * S)
+    draw.circle(s, (20, 10, 10), (20 * S, 13.5 * S), 1 * S)
     for k, col in enumerate(((255, 120, 20), (255, 200, 60))):              # flaming hair
         r = 4.5 - k * 1.8
-        pygame.draw.polygon(s, col, [(15 * S, (12 - r) * S), (5 * S + k * 3 * S, 12 * S), (15 * S, (12 + r) * S)])
-    return pygame.transform.smoothscale(s, (38, 24)).convert_alpha()
+        draw.polygon(s, col, [(15 * S, (12 - r) * S), (5 * S + k * 3 * S, 12 * S), (15 * S, (12 + r) * S)])
+    return transform.smoothscale(s, (38, 24)).convert_alpha()
 
 
 def make_crate_sprite():
-    S = SS
-    s = pygame.Surface((30 * S, 30 * S), pygame.SRCALPHA)
-    pygame.draw.rect(s, (80, 50, 25), (0, 0, 30 * S, 30 * S), border_radius=3 * S)
-    pygame.draw.rect(s, (160, 112, 60), (2 * S, 2 * S, 26 * S, 26 * S), border_radius=2 * S)
-    for y in (10, 19):
-        pygame.draw.rect(s, (120, 80, 40), (2 * S, y * S, 26 * S, S))
-    pygame.draw.rect(s, (200, 155, 95), (2 * S, 2 * S, 26 * S, S))
-    for x, y in ((4, 4), (25, 4), (4, 25), (25, 25)):
-        pygame.draw.circle(s, (70, 70, 75), (x * S + S // 2, y * S + S // 2), S)
-    for i in (-1, 0, 1):   # three shells
-        x = 15 * S + i * 6 * S
-        pygame.draw.rect(s, (60, 40, 20), (x - 2.5 * S, 9 * S, 5 * S, 14 * S), border_radius=2 * S)
-        pygame.draw.rect(s, (230, 185, 70), (x - 2 * S, 12 * S, 4 * S, 10 * S))
-        pygame.draw.circle(s, (205, 110, 60), (x, 12 * S), 2 * S)
-        pygame.draw.rect(s, (255, 230, 140), (x - 1.5 * S, 13 * S, S, 8 * S))
-    return pygame.transform.smoothscale(s, (30, 30)).convert_alpha()
+    return art('crate.png')
 
 
 def draw_special_icon(s, kind, cx, cy, k):
     """Weapon symbol centred on (cx, cy), k = pixels per unit."""
     col = SPECIAL_COLORS[kind]
     if kind == 'rocket':
-        pygame.draw.polygon(s, (230, 230, 235), [(cx - 6 * k, cy - 2 * k), (cx + 4 * k, cy - 2 * k), (cx + 8 * k, cy),
+        draw.polygon(s, (230, 230, 235), [(cx - 6 * k, cy - 2 * k), (cx + 4 * k, cy - 2 * k), (cx + 8 * k, cy),
                                                  (cx + 4 * k, cy + 2 * k), (cx - 6 * k, cy + 2 * k)])
-        pygame.draw.polygon(s, col, [(cx - 6 * k, cy - 2 * k), (cx - 9 * k, cy - 5 * k), (cx - 3 * k, cy - 2 * k)])
-        pygame.draw.polygon(s, col, [(cx - 6 * k, cy + 2 * k), (cx - 9 * k, cy + 5 * k), (cx - 3 * k, cy + 2 * k)])
-        pygame.draw.polygon(s, col, [(cx + 4 * k, cy - 2 * k), (cx + 8 * k, cy), (cx + 4 * k, cy + 2 * k)])
+        draw.polygon(s, col, [(cx - 6 * k, cy - 2 * k), (cx - 9 * k, cy - 5 * k), (cx - 3 * k, cy - 2 * k)])
+        draw.polygon(s, col, [(cx - 6 * k, cy + 2 * k), (cx - 9 * k, cy + 5 * k), (cx - 3 * k, cy + 2 * k)])
+        draw.polygon(s, col, [(cx + 4 * k, cy - 2 * k), (cx + 8 * k, cy), (cx + 4 * k, cy + 2 * k)])
     elif kind == 'mortar':
-        pygame.draw.circle(s, col, (cx, cy), 7 * k, max(1, int(1.6 * k)))
-        pygame.draw.circle(s, col, (cx, cy), 2 * k)
+        draw.circle(s, col, (cx, cy), 7 * k, max(1, int(1.6 * k)))
+        draw.circle(s, col, (cx, cy), 2 * k)
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            pygame.draw.line(s, col, (cx + dx * 4 * k, cy + dy * 4 * k), (cx + dx * 9 * k, cy + dy * 9 * k), max(1, int(1.6 * k)))
+            draw.line(s, col, (cx + dx * 4 * k, cy + dy * 4 * k), (cx + dx * 9 * k, cy + dy * 9 * k), max(1, int(1.6 * k)))
     else:
-        pygame.draw.polygon(s, col, [(cx + 2 * k, cy - 8 * k), (cx - 5 * k, cy + 1 * k), (cx, cy + 1 * k),
+        draw.polygon(s, col, [(cx + 2 * k, cy - 8 * k), (cx - 5 * k, cy + 1 * k), (cx, cy + 1 * k),
                                      (cx - 2 * k, cy + 8 * k), (cx + 5 * k, cy - 1 * k), (cx, cy - 1 * k)])
 
 
 def make_special_sprites(kind):
     """(packet box, small icon) for a special weapon."""
     S = SS
-    s = pygame.Surface((30 * S, 30 * S), pygame.SRCALPHA)
-    col = SPECIAL_COLORS[kind]
-    pygame.draw.rect(s, (40, 42, 50), (0, 0, 30 * S, 30 * S), border_radius=5 * S)
-    pygame.draw.rect(s, (75, 80, 92), (2 * S, 2 * S, 26 * S, 26 * S), border_radius=4 * S)
-    pygame.draw.rect(s, col, (2 * S, 2 * S, 26 * S, 26 * S), S, border_radius=4 * S)
-    draw_special_icon(s, kind, 15 * S, 15 * S, 1.3 * S)
-    box = pygame.transform.smoothscale(s, (30, 30)).convert_alpha()
-    i = pygame.Surface((20 * S, 20 * S), pygame.SRCALPHA)
+    box = art(f'box_{kind}.png').copy()
+    s = Pic((30 * S, 30 * S), pygame.SRCALPHA)
+    draw_special_icon(s, kind, 15 * S, 15 * S, 1.2 * S)
+    box.blit(transform.smoothscale(s, (30, 30)), (0, 0))
+    i = Pic((20 * S, 20 * S), pygame.SRCALPHA)
     draw_special_icon(i, kind, 10 * S, 10 * S, S)
-    return box, pygame.transform.smoothscale(i, (20, 20)).convert_alpha()
+    return box, transform.smoothscale(i, (20, 20)).convert_alpha()
 
 
-def make_brick_tile(cracked):
-    s = pygame.Surface((T, T))
-    s.fill((85, 45, 32))
-    for row in range(4):
-        y = row * 10
-        off = 0 if row % 2 == 0 else 10
-        for x in range(-20 + off, T, 20):
-            r = pygame.Rect(x + 1, y + 1, 18, 8).clip(s.get_rect())
-            sh = random.randint(-14, 14)
-            s.fill((165 + sh, 80 + sh // 2, 52), r)
-            s.fill((195 + sh // 2, 110, 75), (r.x, r.y, r.w, 1))
-            s.fill((125 + sh, 58, 38), (r.x, r.bottom - 1, r.w, 1))
-    pygame.draw.rect(s, (60, 32, 22), (0, 0, T, T), 1)
-    if cracked:
-        dark = pygame.Surface((T, T), pygame.SRCALPHA)
-        dark.fill((0, 0, 0, 70))
-        s.blit(dark, (0, 0))
-        for _ in range(3):
-            x, y = random.randint(5, 35), random.randint(5, 35)
-            pts = [(x, y)]
-            for _ in range(3):
-                x += random.randint(-8, 8)
-                y += random.randint(-8, 8)
-                pts.append((clamp(x, 0, T - 1), clamp(y, 0, T - 1)))
-            pygame.draw.lines(s, (40, 20, 15), False, pts, 2)
-    return s.convert()
-
-
-def make_steel_tile():
-    s = pygame.Surface((T, T))
-    s.fill((70, 74, 82))
-    pygame.draw.rect(s, (135, 140, 150), (2, 2, T - 4, T - 4))
-    pygame.draw.line(s, (195, 200, 210), (2, 2), (T - 3, 2), 2)
-    pygame.draw.line(s, (195, 200, 210), (2, 2), (2, T - 3), 2)
-    pygame.draw.line(s, (90, 94, 102), (2, T - 3), (T - 3, T - 3), 2)
-    pygame.draw.line(s, (90, 94, 102), (T - 3, 2), (T - 3, T - 3), 2)
-    pygame.draw.rect(s, (120, 125, 135), (10, 10, T - 20, T - 20))
-    for x, y in ((7, 7), (T - 8, 7), (7, T - 8), (T - 8, T - 8)):
-        pygame.draw.circle(s, (80, 84, 92), (x, y), 2)
-    return s.convert()
 
 
 def faded(img, k):
@@ -1308,25 +1413,16 @@ def faded(img, k):
     return img
 
 
-def make_bush_tile(seed):
-    rnd = random.Random(seed)
-    s = pygame.Surface((T + 12, T + 12), pygame.SRCALPHA)
-    for _ in range(14):
-        col = rnd.choice([(40, 110, 45), (55, 135, 55), (35, 95, 40), (70, 150, 60)])
-        pygame.draw.circle(s, col + (240,), (rnd.randint(10, T + 2), rnd.randint(10, T + 2)), rnd.randint(7, 11))
-    return s.convert_alpha()
-
-
 def make_tree_sprite(seed):
     rnd = random.Random(seed + 100)
     S = SS
-    s = pygame.Surface((36 * S, 46 * S), pygame.SRCALPHA)
-    pygame.draw.rect(s, (85, 60, 35), (15 * S, 26 * S, 6 * S, 18 * S), border_radius=2 * S)
+    s = Pic((36 * S, 46 * S), pygame.SRCALPHA)
+    draw.rect(s, (85, 60, 35), (15 * S, 26 * S, 6 * S, 18 * S), border_radius=2 * S)
     blobs = [(rnd.uniform(9, 27), rnd.uniform(10, 24), rnd.uniform(7, 10)) for _ in range(6)]
     for col, dx, dy, k in (((25, 70, 30), 1, 2, 1.0), ((40, 105, 42), 0, 0, 0.95), ((70, 145, 60), -1.5, -2, 0.55)):
         for x, y, r in blobs:
-            pygame.draw.circle(s, col, ((x + dx) * S, (y + dy) * S), r * k * S)
-    return pygame.transform.smoothscale(s, (36, 46)).convert_alpha()
+            draw.circle(s, col, ((x + dx) * S, (y + dy) * S), r * k * S)
+    return transform.smoothscale(s, (36, 46)).convert_alpha()
 
 
 def make_gib_sprites(kind):
@@ -1337,40 +1433,40 @@ def make_gib_sprites(kind):
     S = SS
 
     def piece(w, h, col, stump=True):
-        s = pygame.Surface((w * S, h * S), pygame.SRCALPHA)
-        pygame.draw.rect(s, col, (0, 0, w * S, h * S), border_radius=int(h * S / 2))
+        s = Pic((w * S, h * S), pygame.SRCALPHA)
+        draw.rect(s, col, (0, 0, w * S, h * S), border_radius=int(h * S / 2))
         if stump:
-            pygame.draw.circle(s, blood, (int((w - h / 2) * S), int(h * S / 2)), int(h * S / 2))
-        return pygame.transform.smoothscale(s, (w, h)).convert_alpha()
+            draw.circle(s, blood, (int((w - h / 2) * S), int(h * S / 2)), int(h * S / 2))
+        return transform.smoothscale(s, (w, h)).convert_alpha()
 
-    head = pygame.Surface((10 * S, 11 * S), pygame.SRCALPHA)
-    pygame.draw.circle(head, skin, (5 * S, 5 * S), 5 * S)
-    pygame.draw.ellipse(head, blood, (2 * S, 8 * S, 6 * S, 3 * S))
+    head = Pic((10 * S, 11 * S), pygame.SRCALPHA)
+    draw.circle(head, skin, (5 * S, 5 * S), 5 * S)
+    draw.ellipse(head, blood, (2 * S, 8 * S, 6 * S, 3 * S))
     for ex in (3.3, 6.7):
-        pygame.draw.circle(head, (20, 10, 10), (ex * S, 4.5 * S), S)
-    bone = pygame.Surface((10 * S, 4 * S), pygame.SRCALPHA)
-    pygame.draw.rect(bone, (235, 230, 215), (1.5 * S, 1.2 * S, 7 * S, 1.6 * S))
+        draw.circle(head, (20, 10, 10), (ex * S, 4.5 * S), S)
+    bone = Pic((10 * S, 4 * S), pygame.SRCALPHA)
+    draw.rect(bone, (235, 230, 215), (1.5 * S, 1.2 * S, 7 * S, 1.6 * S))
     for x in (1.5, 8.5):
         for y in (1.2, 2.8):
-            pygame.draw.circle(bone, (235, 230, 215), (x * S, y * S), 1.2 * S)
-    return [pygame.transform.smoothscale(head, (10, 11)).convert_alpha(),
+            draw.circle(bone, (235, 230, 215), (x * S, y * S), 1.2 * S)
+    return [transform.smoothscale(head, (10, 11)).convert_alpha(),
             piece(9, 3, skin), piece(9, 3, skin), piece(10, 4, cloth), piece(10, 4, cloth),
-            pygame.transform.smoothscale(bone, (10, 4)).convert_alpha()]
+            transform.smoothscale(bone, (10, 4)).convert_alpha()]
 
 
 def make_blood_splat(dx, dy):
     """A red stain sprayed in the direction (dx, dy) the victim was hit from."""
-    s = pygame.Surface((90, 90), pygame.SRCALPHA)
+    s = Pic((90, 90), pygame.SRCALPHA)
     c = 45
     for _ in range(6):
-        pygame.draw.circle(s, (random.randint(110, 150), 8, 12, 210), (c + random.uniform(-7, 7), c + random.uniform(-7, 7)),
+        draw.circle(s, (random.randint(110, 150), 8, 12, 210), (c + random.uniform(-7, 7), c + random.uniform(-7, 7)),
                            random.uniform(5, 10))
     base = math.atan2(dy, dx)
     for _ in range(22):
         a = base + random.gauss(0, 0.45)
         d = random.uniform(6, 42)
         r = max(1.0, 5.5 - d / 9 + random.uniform(-1, 1))
-        pygame.draw.circle(s, (random.randint(100, 160), 5, 10, 200), (c + math.cos(a) * d, c + math.sin(a) * d), r)
+        draw.circle(s, (random.randint(100, 160), 5, 10, 200), (c + math.cos(a) * d, c + math.sin(a) * d), r)
     return s.convert_alpha()
 
 
@@ -1473,26 +1569,25 @@ def fillet_loop(corners, max_r):
 
 class Arena:
     def __init__(self):
-        self.brick_tiles = [make_brick_tile(True), make_brick_tile(False)]
-        self.steel_tile = make_steel_tile()
-        self.bush_tiles = [make_bush_tile(i) for i in range(3)]
+        self.brick_tiles = [[art(f'brick{hp}{i}.png') for i in range(3)] for hp in (0, 1)]
+        self.steel_tiles = [art(f'steel{i}.png') for i in range(3)]
+        self.bush_tiles = [art(f'bush{i}.png') for i in range(4)]
         self.bush_cover = None      # (layer, cells): see cover_bushes
         self.cover_tiles = [faded(b, BUSH_COVER) for b in self.bush_tiles]
-        self.tread_dot = pygame.Surface((4, 4), pygame.SRCALPHA)
-        self.tread_dot.fill((25, 25, 20, 45))
-        self.shadow = pygame.Surface((T, T), pygame.SRCALPHA)
-        self.shadow.fill((0, 0, 0, 85))
+        tread = Pic((9, 9), pygame.SRCALPHA)
+        tread.fill((20, 16, 10, 0))
+        tread.fill((20, 16, 10, 62), (3, 0.5, 3, 8))
+        self.treads = [transform.rotate(tread, -a * 15) for a in range(12)]
+        self.shadow, self.shadow_pad = soft_tile((0, 0, 0), 165, 0, 3.5)
+        self.shore, self.shore_pad = soft_tile((38, 28, 18), 215, 3, 2)
+        self.water_cache = {}       # see water_tile
+        self.water = None           # [(x, y, frames)] of this map
         self.vignette = make_vignette()
         self.ground = None
         # browsers blit alpha sprites slowly, so there bushes don't sway: they're baked into `ground` and
         # only redrawn where something passes under them
         self.sway = not WEB
-        self.scorch = {}
-        for rad in (10, 34):
-            s = pygame.Surface((rad * 2, rad * 2), pygame.SRCALPHA)
-            for i in range(rad, 0, -1):
-                pygame.draw.circle(s, (15, 12, 10, int(150 * (1 - i / rad) ** 0.7)), (rad, rad), i)
-            self.scorch[rad] = s
+        self.scorch = {10: art('scorch_small.png'), 34: art('scorch_big.png')}
         self.generate()
 
     def generate(self):
@@ -1557,59 +1652,99 @@ class Arena:
         open_tiles = sum(1 for row in g for v in row if v in (EMPTY, BUSH))
         return all(s in seen for s in SPAWNS) and open_tiles > (COLS - 2) * (ROWS - 2) * 0.6
 
-    def render_static(self):
-        s = pygame.Surface((W, H))
-        s.fill(FLOOR)
-        # concrete slabs, 2x2 tiles each, slightly different shades
-        for r in range(0, ROWS, 2):
-            for c in range(0, COLS, 2):
-                k = random.uniform(-0.06, 0.06)
-                col = lerp_color(FLOOR, (0, 0, 0) if k < 0 else (255, 255, 255), abs(k))
-                s.fill(col, (c * T + 1, HUD + r * T + 1, 2 * T - 2, 2 * T - 2))
-                s.fill(lerp_color(col, (255, 255, 255), 0.06), (c * T + 1, HUD + r * T + 1, 2 * T - 2, 1))
-        for _ in range(2500):
-            x, y = random.randint(0, W), random.randint(HUD, H)
-            sh = random.randint(-14, 8)
-            s.fill(lerp_color(FLOOR, (0, 0, 0) if sh < 0 else (255, 255, 255), abs(sh) / 100), (x, y, 2, 2))
-        for _ in range(10):   # oil stains
-            st = pygame.Surface((90, 60), pygame.SRCALPHA)
-            for _ in range(5):
-                pygame.draw.ellipse(st, (20, 20, 18, 22), (random.randint(0, 40), random.randint(0, 25), random.randint(30, 50), random.randint(20, 35)))
-            s.blit(st, (random.randint(0, W - 90), random.randint(HUD, H - 60)))
-        for _ in range(14):   # cracks
-            x, y = random.randint(0, W), random.randint(HUD, H)
-            pts = [(x, y)]
-            for _ in range(random.randint(3, 6)):
-                x += random.randint(-14, 14)
-                y += random.randint(-14, 14)
-                pts.append((x, y))
-            pygame.draw.lines(s, lerp_color(FLOOR, (0, 0, 0), 0.25), False, pts, 1)
+    def tile_shadow(self, dst, c, r):
+        dst.blit(self.shadow, (c * T + 5 - self.shadow_pad, HUD + r * T + 7 - self.shadow_pad))
 
+    def render_static(self):
+        s = Pic((W, H))
+        s.fill((20, 22, 26))
+        s.blit(transform.flip(art('ground.jpg'), random.random() < 0.5, random.random() < 0.5), (0, HUD))
         g = self.grid
-        is_water = lambda c, r: 0 <= c < COLS and 0 <= r < ROWS and g[r][c] == WATER
-        for r in range(ROWS):
-            for c in range(COLS):
-                x, y = c * T, HUD + r * T
-                if g[r][c] == WATER:
-                    s.fill((70, 66, 52), (x - 3, y - 3, T + 6, T + 6))   # muddy shore
-        for r in range(ROWS):
-            for c in range(COLS):
-                x, y = c * T, HUD + r * T
-                v = g[r][c]
-                if v == WATER:
-                    s.fill((28, 72, 140), (x, y, T, T))
-                    if not is_water(c, r - 1):   # darker depth band under the top edge
-                        s.fill((22, 58, 115), (x, y, T, 6))
-                    if not is_water(c - 1, r):
-                        s.fill((22, 58, 115), (x, y, 5, T))
-                elif v in (STEEL, BUSH):
-                    s.blit(self.shadow, (x + 6, y + 6))
-        for r in range(ROWS):
-            for c in range(COLS):
-                if g[r][c] == STEEL:
-                    s.blit(self.steel_tile, (c * T, HUD + r * T))
+        cells = [(c, r, g[r][c]) for r in range(ROWS) for c in range(COLS)]
+        for c, r, v in cells:
+            if v == WATER:
+                s.blit(self.shore, (c * T - self.shore_pad, HUD + r * T - self.shore_pad))
+        for c, r, v in cells:
+            if v in (STEEL, BUSH):
+                self.tile_shadow(s, c, r)
+        for c, r, v in cells:
+            if v == STEEL:
+                self.draw_steel(s, c, r)
+        s.fill((20, 22, 26), (0, 0, W, HUD))
         self.static = s.convert()
         self.ground = None
+        self.water = None
+
+    def draw_steel(self, dst, c, r):
+        dst.blit(self.steel_tiles[(0, 0, 1, 0, 2, 0, 0)[(c * 3 + r * 5) % 7]], (c * T, HUD + r * T))
+
+    # ---- water: a looping picture, cut to the shape of the pond
+
+    def water_tile(self, c, r):
+        """The frames for one tile. They depend on its neighbours (round corners, banks, shadows of walls), so they're cached."""
+        g = self.grid
+
+        def at(dc, dr):
+            return 0 <= c + dc < COLS and 0 <= r + dr < ROWS and g[r + dr][c + dc]
+
+        left, right, up, down = (at(*d) == WATER for d in ((-1, 0), (1, 0), (0, -1), (0, 1)))
+        wall_left, wall_up, wall_corner = (at(*d) in BULLET_SOLID for d in ((-1, 0), (0, -1), (-1, -1)))
+        key = (left, right, up, down, wall_left, wall_up, wall_corner, c % 2, r % 2)
+        frames = self.water_cache.get(key)
+        if frames:
+            return frames
+        round_ = {name: 13 for name, open_ in (('border_top_left_radius', left or up), ('border_top_right_radius', right or up),
+                                               ('border_bottom_left_radius', left or down), ('border_bottom_right_radius', right or down))
+                  if not open_}
+        big = Pic((T * 3, T * 3), pygame.SRCALPHA)
+        big.fill((255, 255, 255, 0))
+        draw.rect(big, (255, 255, 255, 255), (0, 0, T * 3, T * 3), **{k: v * 3 for k, v in round_.items()})
+        mask = transform.smoothscale(big, (T, T))
+        shade = Pic((T, T), pygame.SRCALPHA)
+        shade.fill((4, 16, 34, 0))
+        for i in range(8):          # the bank is steep at the top and on the left, shallow and light on the other sides
+            a = int(105 * (1 - i / 8) ** 1.4)
+            if not up:
+                shade.fill((4, 16, 34, a), (0, i, T, 1), pygame.BLEND_RGBA_MAX)
+            if not left:
+                shade.fill((4, 16, 34, a), (i, 0, 1, T), pygame.BLEND_RGBA_MAX)
+        foam = Pic((T, T), pygame.SRCALPHA)
+        foam.fill((190, 240, 255, 0))
+        for i in range(4):
+            a = 95 - i * 26
+            if not down:
+                foam.fill((190, 240, 255, a), (0, T - 1 - i, T, 1), pygame.BLEND_RGBA_MAX)
+            if not right:
+                foam.fill((190, 240, 255, a), (T - 1 - i, 0, 1, T), pygame.BLEND_RGBA_MAX)
+        fallen = Pic((T, T), pygame.SRCALPHA)
+        for on, dc, dr in ((wall_left, -1, 0), (wall_up, 0, -1), (wall_corner, -1, -1)):
+            if on:
+                fallen.blit(self.shadow, (dc * T + 5 - self.shadow_pad, dr * T + 7 - self.shadow_pad))
+        strip = art('water.jpg')
+        frames = []
+        for i in range(round(strip.get_width() / (2 * T))):
+            f = Pic((T, T), pygame.SRCALPHA)
+            f.blit(strip, (0, 0), (i * 2 * T + c % 2 * T, r % 2 * T, T, T))
+            for layer in (shade, foam, fallen):
+                f.blit(layer, (0, 0))
+            f.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            frames.append(f.convert_alpha())
+        self.water_cache[key] = frames
+        return frames
+
+    def draw_water(self, dst, now):
+        if self.water is None:
+            g = self.grid
+            self.water = [(c * T, HUD + r * T, self.water_tile(c, r)) for r in range(ROWS) for c in range(COLS) if g[r][c] == WATER]
+            # leaves reach over the water beside them
+            self.water_bushes = [(c * T + T / 2, HUD + r * T + T / 2) for r in range(1, ROWS - 1) for c in range(1, COLS - 1)
+                                 if g[r][c] == BUSH and any(g[r + dr][c + dc] == WATER for dr in (-1, 0, 1) for dc in (-1, 0, 1))]
+        for x, y, frames in self.water:
+            dst.blit(frames[int(now * 8) % len(frames)], (x, y))
+        if self.water_bushes and not self.sway:
+            for x, y in self.water_bushes:
+                c, r = int(x // T), int((y - HUD) // T)
+                dst.blit(self.bush_tiles[(c * 7 + r * 13) % 4], (c * T - 6, HUD + r * T - 6))
 
     def decal(self, surf, x, y):
         """Permanently paint onto the floor (and the cached ground layer, so no rebuild is needed)."""
@@ -1658,7 +1793,7 @@ class Arena:
         for side in (-1, 1):
             px = x + math.cos(a + math.pi / 2) * 12 * side
             py = y + math.sin(a + math.pi / 2) * 12 * side
-            self.decal(self.tread_dot, px, py)
+            self.decal(self.treads[round(a / math.pi * 12) % 12], px, py)
 
     def build_ground(self, area=None, tiles=None):
         """Bake floor, bricks and vignette into `ground`; with `area`, repaint only that rect from the (cols, rows) in `tiles`."""
@@ -1672,12 +1807,16 @@ class Arena:
         g = self.grid
         for r in rows:
             for c in cols:
-                if g[r][c] == BRICK and g[r][c + 1] != STEEL and g[r + 1][c] != STEEL:
-                    gr.blit(self.shadow, (c * T + 6, HUD + r * T + 6))
+                if g[r][c] == BRICK:
+                    self.tile_shadow(gr, c, r)
+        for r in rows:
+            for c in cols:      # no shadow lies on top of a wall
+                if g[r][c] == STEEL:
+                    self.draw_steel(gr, c, r)
         for r in rows:
             for c in cols:
                 if g[r][c] == BRICK:
-                    gr.blit(self.brick_tiles[self.brick_hp[(c, r)] - 1], (c * T, HUD + r * T))
+                    gr.blit(self.brick_tiles[self.brick_hp[(c, r)] - 1][(c * 5 + r * 3) % 3], (c * T, HUD + r * T))
         gr.blit(self.vignette, (0, HUD))
         if not self.sway:   # after the vignette, like bushes drawn each frame
             self.draw_bushes(gr, 0, None)
@@ -1687,25 +1826,16 @@ class Arena:
     def brick_changed(self, c, r):
         """Repaint one tile and its shadow. A whole rebuild freezes a browser for a few frames on every brick hit."""
         if self.ground:
-            self.build_ground(pygame.Rect(c * T, HUD + r * T, T + 6, T + 6),   # shadows fall 6 px right and down
-                              (range(max(0, c - 1), min(COLS, c + 2)), range(max(0, r - 1), min(ROWS, r + 2))))
+            pad = math.ceil(self.shadow_pad)        # as far as its shadow reaches
+            self.build_ground(pygame.Rect(c * T - pad, HUD + r * T - pad, T + 2 * pad + 5, T + 2 * pad + 7),
+                              (range(max(0, c - 2), min(COLS, c + 3)), range(max(0, r - 2), min(ROWS, r + 3))))
+            self.water = None       # its shadow on the water has changed too
 
     def draw_ground(self, dst, now):
         if self.ground is None:
             self.build_ground()
         dst.blit(self.ground, (0, 0))
-        g = self.grid
-        for r in range(ROWS):
-            for c in range(COLS):
-                if g[r][c] == WATER:
-                    x, y = c * T, HUD + r * T
-                    ph = now * 2.2 + (c + r) * 0.9
-                    for k in range(2):
-                        yy = y + 13 + k * 15 + math.sin(ph + k * 1.7) * 3
-                        xo = math.sin(ph * 0.7 + k) * 4
-                        pygame.draw.line(dst, (80, 140, 215), (x + 8 + xo, yy), (x + T - 10 + xo, yy), 2)
-                    if math.sin(now * 3 + c * 2.3 + r * 1.7) > 0.93:   # glint
-                        pygame.draw.circle(dst, (200, 230, 255), (x + 12 + (c * 7) % 16, y + 10 + (r * 5) % 18), 2)
+        self.draw_water(dst, now)
 
     def bush_cells(self, near, reach):
         return {(int(x // T) + dc, int((y - HUD) // T) + dr) for x, y in near
@@ -1719,7 +1849,7 @@ class Arena:
             for c in range(COLS):
                 if self.grid[r][c] == BUSH and (cells is None or (c, r) in cells):
                     sway = math.sin(now * 1.6 + c * 0.8 + r * 0.5) * 1.2 if self.sway else 0
-                    dst.blit((tiles or self.bush_tiles)[(c * 7 + r * 13) % 3], (c * T - 6 + sway, HUD + r * T - 6))
+                    dst.blit((tiles or self.bush_tiles)[(c * 7 + r * 13) % 4], (c * T - 6 + sway, HUD + r * T - 6))
 
     def cover_bushes(self, dst, now, near):
         """Bushes over whatever is at the points in `near`, see-through. Solid bushes are already below, so the bushes
@@ -1729,7 +1859,7 @@ class Arena:
             return
         if self.bush_cover is None:     # a new map
             # one layer for all, cut into cells below: overlapping sprites would cover twice where they meet
-            layer = pygame.Surface((W, H), pygame.SRCALPHA)
+            layer = Pic((W, H), pygame.SRCALPHA)
             self.draw_bushes(layer, 0)
             bushes = {(c, r) for r in range(ROWS) for c in range(COLS) if self.grid[r][c] == BUSH}
             leafy = {(c, r) for r in range(ROWS) for c in range(COLS)     # leaves stick out a little into the next tile
@@ -1750,9 +1880,9 @@ class Track:
     def __init__(self, vignette):
         self.vignette = vignette
         self.tree_sprites = [make_tree_sprite(i) for i in range(3)]
-        self.tree_shadow = pygame.Surface((34, 14), pygame.SRCALPHA)
-        pygame.draw.ellipse(self.tree_shadow, (0, 0, 0, 80), (0, 0, 34, 14))
-        self.skid = pygame.Surface((3, 3), pygame.SRCALPHA)
+        self.tree_shadow = Pic((34, 14), pygame.SRCALPHA)
+        draw.ellipse(self.tree_shadow, (0, 0, 0, 80), (0, 0, 34, 14))
+        self.skid = Pic((3, 3), pygame.SRCALPHA)
         self.skid.fill((18, 18, 20, 70))
         self.generate()
 
@@ -1899,17 +2029,17 @@ class Track:
         self.surface.blit(surf, surf.get_rect(center=(round(x), round(y))))
 
     def render(self):
-        s = pygame.Surface((W, H))
+        s = Pic((W, H))
         s.fill(GRASS)
         for i in range(-H, W + H, 70):   # mowing stripes
-            pygame.draw.polygon(s, lerp_color(GRASS, (255, 255, 255), 0.05), [(i, HUD), (i + 35, HUD), (i + 35 + H, H), (i + H, H)])
+            draw.polygon(s, lerp_color(GRASS, (255, 255, 255), 0.05), [(i, HUD), (i + 35, HUD), (i + 35 + H, H), (i + H, H)])
         for _ in range(2500):
             sh = random.randint(-16, 10)
             s.fill(lerp_color(GRASS, (0, 0, 0) if sh < 0 else (255, 255, 255), abs(sh) / 100),
                    (random.randint(0, W), random.randint(HUD, H), 2, 2))
         hw = TRACK_W / 2
         for x, y in self.pts:   # dirt verge
-            pygame.draw.circle(s, (104, 92, 64), (x, y), hw + 7)
+            draw.circle(s, (104, 92, 64), (x, y), hw + 7)
         n = self.n
         for i in range(n):      # red and white curbs
             j = (i + 1) % n
@@ -1917,12 +2047,12 @@ class Track:
             for side in (-1, 1):
                 quad = [(self.pts[a][0] + self.nx[a] * side * r, self.pts[a][1] + self.ny[a] * side * r)
                         for a, r in ((i, hw - 5), (i, hw + 2), (j, hw + 2), (j, hw - 5))]
-                pygame.draw.polygon(s, col, quad)
-        road = pygame.Surface((W, H), pygame.SRCALPHA)
+                draw.polygon(s, col, quad)
+        road = Pic((W, H), pygame.SRCALPHA)
         for x, y in self.pts:
-            pygame.draw.circle(s, ASPHALT, (x, y), hw - 5)
-            pygame.draw.circle(road, (255, 255, 255), (x, y), hw)
-        self.mask = pygame.mask.from_surface(road)
+            draw.circle(s, ASPHALT, (x, y), hw - 5)
+            draw.circle(road, (255, 255, 255), (x, y), hw)
+        self.mask = pygame.mask.from_surface(pygame.transform.smoothscale(road.s, (W, H)))
         for _ in range(5000):
             x, y = random.randint(0, W - 1), random.randint(HUD, H - 1)
             if self.mask.get_at((x, y)):
@@ -1932,13 +2062,13 @@ class Track:
             x, y, a, _, _ = self.grid_pos(k)
             ca, sa = math.cos(a), math.sin(a)
             fx, fy = x + ca * 10, y + sa * 10
-            pygame.draw.line(s, (220, 220, 220), (fx + sa * 9, fy - ca * 9), (fx - sa * 9, fy + ca * 9), 2)
-        cs = pygame.Surface((8, TRACK_W - 8))
+            draw.line(s, (220, 220, 220), (fx + sa * 9, fy - ca * 9), (fx - sa * 9, fy + ca * 9), 2)
+        cs = Pic((8, TRACK_W - 8))
         for yy in range(0, TRACK_W - 8, 4):
             for xx in (0, 4):
                 cs.fill((240, 240, 240) if (xx // 4 + yy // 4) % 2 else (20, 20, 20), (xx, yy, 4, 4))
-        blit_center(s, pygame.transform.rotate(cs, -math.degrees(self.ang[0])), *self.pts[0])
-        shade = pygame.Surface((W, H), pygame.SRCALPHA)
+        blit_center(s, transform.rotate(cs, -math.degrees(self.ang[0])), *self.pts[0])
+        shade = Pic((W, H), pygame.SRCALPHA)
         for rp in self.ramps:
             self.draw_ramp(s, shade, rp)
         for x, y, _ in self.trees:
@@ -1956,16 +2086,16 @@ class Track:
         G1 = (L1[0] + c * RAMP_LEN, L1[1] + sn * RAMP_LEN)
         H0, H1 = (G0[0], G0[1] - RAMP_H), (G1[0], G1[1] - RAMP_H)
         shade.fill((0, 0, 0, 0))
-        pygame.draw.polygon(shade, (0, 0, 0, 90), [L0, L1, (G1[0] + RAMP_H * 0.6, G1[1] + RAMP_H * 0.5),
+        draw.polygon(shade, (0, 0, 0, 90), [L0, L1, (G1[0] + RAMP_H * 0.6, G1[1] + RAMP_H * 0.5),
                                                    (G0[0] + RAMP_H * 0.6, G0[1] + RAMP_H * 0.5)])
         s.blit(shade, (0, 0))
         # vertical faces that point down-screen are visible
         if sn > 0:
-            pygame.draw.polygon(s, (70, 66, 60), [G0, G1, H1, H0])
+            draw.polygon(s, (70, 66, 60), [G0, G1, H1, H0])
         if c < 0:
-            pygame.draw.polygon(s, (95, 90, 80), [L0, G0, H0])
+            draw.polygon(s, (95, 90, 80), [L0, G0, H0])
         if c > 0:
-            pygame.draw.polygon(s, (95, 90, 80), [L1, G1, H1])
+            draw.polygon(s, (95, 90, 80), [L1, G1, H1])
         for k in range(6):   # hazard-striped slope, brighter towards the lip
             a, b = k / 6, (k + 1) / 6
             quad = [(L0[0] + (H0[0] - L0[0]) * a, L0[1] + (H0[1] - L0[1]) * a),
@@ -1973,8 +2103,8 @@ class Track:
                     (L1[0] + (H1[0] - L1[0]) * b, L1[1] + (H1[1] - L1[1]) * b),
                     (L0[0] + (H0[0] - L0[0]) * b, L0[1] + (H0[1] - L0[1]) * b)]
             base = (225, 185, 40) if k % 2 == 0 else (45, 42, 40)
-            pygame.draw.polygon(s, lerp_color(base, (255, 255, 255), 0.04 * k), quad)
-        pygame.draw.line(s, (255, 240, 180), H0, H1, 2)
+            draw.polygon(s, lerp_color(base, (255, 255, 255), 0.04 * k), quad)
+        draw.line(s, (255, 240, 180), H0, H1, 2)
 
 
 # ---------------------------------------------------------------- entities
@@ -1996,15 +2126,15 @@ class Player:
         img = self.race_cache.get((name, step))
         if img is None:
             src = self.sprites['bodies'][name] if isinstance(name, int) else self.sprites[name]
-            img = self.race_cache[(name, step)] = pygame.transform.rotozoom(src, -step * 5, RACE_SCALE)
+            img = self.race_cache[(name, step)] = transform.rotozoom(src, -step * 5, RACE_SCALE)
         return img
 
     def rotated(self, name, angle):
-        step = round(angle / math.tau * 120) % 120
+        step = round(angle / math.tau * 180) % 180
         img = self.rot_cache.get((name, step))
         if img is None:
             src = self.sprites['bodies'][name] if isinstance(name, int) else self.sprites[name]
-            img = self.rot_cache[(name, step)] = pygame.transform.rotozoom(src, -step * 3, 1)
+            img = self.rot_cache[(name, step)] = transform.rotozoom(src, -step * 2, 1)
         return img
 
 
@@ -2147,9 +2277,9 @@ class Bullet:
 
 # ---------------------------------------------------------------- settings
 
-OLD_SETTINGS_KEY = 'tankarena.v2.settings'   # V2 stays playable beside V3; its settings are taken over once
-SETTINGS_KEY = 'tankarena.v3.settings'   # browser storage is shared by every page on the same address, so be specific
-SETTINGS_FILE = os.path.join(os.path.expanduser('~'), '.tankarena_v3.json')
+OLD_SETTINGS_KEY = 'tankarena.v3.settings'   # V3 stays playable beside V4; its settings are taken over once
+SETTINGS_KEY = 'tankarena.v4.settings'   # browser storage is shared by every page on the same address, so be specific
+SETTINGS_FILE = os.path.join(os.path.expanduser('~'), '.tankarena_v4.json')
 P1_ACTIONS = (('up', "Gor"), ('down', "Dol"), ('left', "Levo"), ('right', "Desno"), ('start', "Začetek / pavza"),
               ('ccw', "Kupola levo"), ('cw', "Kupola desno"), ('fire', "Vstop + strel"), ('fire2', "Posebno orožje"),
               ('leave', "Izstop"))
@@ -2482,7 +2612,7 @@ class SettingsMenu:
         state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.music, st.mute, st.math, st.math_every, g.full_state(),
                  st.auto_aim)
         if self.cache is None or self.cache[0] != state:   # text is slow to draw in browsers, so only on a change
-            bg = pygame.Surface((W, H)).convert()
+            bg = Pic((W, H)).convert()
             self.render(bg)
             self.cache = (state, bg)
         g.screen.blit(self.cache[1], (0, 0))
@@ -2503,8 +2633,8 @@ class SettingsMenu:
         for name, r in self.items.items():
             on = name == self.focus
             waiting = name == self.capture
-            pygame.draw.rect(bg, (70, 58, 24) if waiting else self.CARD, r, border_radius=10)
-            pygame.draw.rect(bg, self.GOLD if on else self.LINE, r, 3 if on else 1, border_radius=10)
+            draw.rect(bg, (70, 58, 24) if waiting else self.CARD, r, border_radius=10)
+            draw.rect(bg, self.GOLD if on else self.LINE, r, 3 if on else 1, border_radius=10)
         for action, label in P1_ACTIONS:
             r = self.items[action]
             put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
@@ -2516,24 +2646,24 @@ class SettingsMenu:
             r, track, v = self.items[name], self.track(name), getattr(st, name)
             put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
             put(f"{v} %", g.font_hud, (150, 210, 255), track.x - 26, r.centery, True)
-            pygame.draw.rect(bg, (12, 13, 16), track, border_radius=6)
+            draw.rect(bg, (12, 13, 16), track, border_radius=6)
             x = track.x + track.w * v // 100
-            pygame.draw.rect(bg, (110, 112, 120) if st.mute else (110, 200, 110), (track.x, track.y, x - track.x, track.h), border_radius=6)
-            pygame.draw.circle(bg, (235, 235, 240), (x, r.centery), 16)
+            draw.rect(bg, (110, 112, 120) if st.mute else (110, 200, 110), (track.x, track.y, x - track.x, track.h), border_radius=6)
+            draw.circle(bg, (235, 235, 240), (x, r.centery), 16)
         for name, label, value in (('mute', "Izklopi ves zvok", st.mute), ('auto_aim', "Samodejno merjenje", st.auto_aim),
                                    ('math', "Matematične naloge", st.math)):
             r = self.items[name]
             put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
             sw = pygame.Rect(r.right - 86, r.centery - 18, 70, 36)
-            pygame.draw.rect(bg, (70, 160, 80) if value else (75, 78, 88), sw, border_radius=18)
-            pygame.draw.circle(bg, (240, 240, 245), (sw.right - 18 if value else sw.x + 18, sw.centery), 14)
+            draw.rect(bg, (70, 160, 80) if value else (75, 78, 88), sw, border_radius=18)
+            draw.circle(bg, (240, 240, 245), (sw.right - 18 if value else sw.x + 18, sw.centery), 14)
         r, track, (low, high) = self.items['math_every'], self.every_track(), MATH_EVERY
         put("Na vsake", g.font_hud, (225, 225, 230), r.x + 16, r.centery)
         put(f"{st.math_every} min", g.font_hud, (150, 210, 255) if st.math else (110, 112, 120), track.x - 24, r.centery, True)
-        pygame.draw.rect(bg, (12, 13, 16), track, border_radius=6)
+        draw.rect(bg, (12, 13, 16), track, border_radius=6)
         x = track.x + track.w * (st.math_every - low) // (high - low)
-        pygame.draw.rect(bg, (110, 200, 110) if st.math else (110, 112, 120), (track.x, track.y, x - track.x, track.h), border_radius=6)
-        pygame.draw.circle(bg, (235, 235, 240) if st.math else (150, 152, 160), (x, r.centery), 16)
+        draw.rect(bg, (110, 200, 110) if st.math else (110, 112, 120), (track.x, track.y, x - track.x, track.h), border_radius=6)
+        draw.circle(bg, (235, 235, 240) if st.math else (150, 152, 160), (x, r.centery), 16)
         for name, label in (('reset', "Privzete tipke"), ('back', "Nazaj"), ('fullscreen', g.full_label())):
             if name in self.items:
                 g.text(label, g.font_small, (240, 240, 240), self.items[name].center, bg, shadow=False)
@@ -2555,31 +2685,34 @@ class Game:
         self.page_full = web_page('tankFullscreenArea')
         self.page_touch = web_page('tankTouchTake')
         self.touch_mode = ''
+        self.speed, self.slow_noted = [0.0, 0], False
         self.full_area = ''
         flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
-        self.screen = pygame.display.set_mode((W, H), flags)
+        self.screen = Pic.of(pygame.display.set_mode((W * Q, H * Q), flags))
         pygame.display.set_caption(f"Tank Arena {EDITION}")
         pygame.mouse.set_visible(False)
-        self.world = pygame.Surface((W, H))
+        self.world = Pic((W, H))
         self.clock = pygame.time.Clock()
-        self.font_big = pygame.font.Font(None, 120)
-        self.font_med = pygame.font.Font(None, 56)
-        self.font_small = pygame.font.Font(None, 32)
-        self.font_hud = pygame.font.Font(None, 30)
-        self.font_tiny = pygame.font.Font(None, 22)
+        self.font_big = Font(120)
+        self.font_med = Font(56)
+        self.font_small = Font(32)
+        self.font_hud = Font(30)
+        self.font_tiny = Font(22)
         self.sounds = Sounds()
         self.sounds.set_volume(self.settings.loudness())
         self.sounds.set_music_volume(self.settings.music_loudness())
         self.arena = Arena()
         self.crate_sprite = make_crate_sprite()
-        self.crate_shadow = pygame.Surface((30, 30), pygame.SRCALPHA)
-        pygame.draw.rect(self.crate_shadow, (0, 0, 0, 90), (0, 0, 30, 30), border_radius=4)
+        shadow = Pic((42, 42), pygame.SRCALPHA)
+        draw.rect(shadow, (0, 0, 0, 150), (6, 6, 30, 30), border_radius=5)
+        self.crate_shadow = Pic.of(pygame.transform.gaussian_blur(shadow.s, 2 * Q))
         self.pads = {'kb1': Pad('kb1', 'kb1'), 'kb2': Pad('kb2', 'kb2')}
         self.apply_keys()
         self.scan_pads()
         self.players = []
         self.bullets = []
         self.particles = []
+        self.puff_cache = {}
         self.rings = []
         self.flashes = []    # [x, y, t, max_t, radius] additive light bursts
         self.texts = []      # [text, x, y, t, color] floating labels
@@ -2590,20 +2723,20 @@ class Game:
         self.ghouls = []
         self.pickups = []    # [x, y, life] small ammo drops in co-op
         self.ghoul_sprites = {k: make_ghoul_sprites(k) for k in GHOUL_KINDS + ELF_KINDS}
-        self.ghoul_shadow = pygame.Surface((26, 10), pygame.SRCALPHA)
-        pygame.draw.ellipse(self.ghoul_shadow, (0, 0, 0, 90), (0, 0, 26, 10))
+        self.ghoul_shadow = Pic((26, 10), pygame.SRCALPHA)
+        draw.ellipse(self.ghoul_shadow, (0, 0, 0, 90), (0, 0, 26, 10))
         self.splats = {}
         for kind in ('mummy', 'zombie', 'vampire'):
-            sp = pygame.Surface((40, 40), pygame.SRCALPHA)
+            sp = Pic((40, 40), pygame.SRCALPHA)
             col = tuple(int(c * 0.6) for c in GHOUL_COLORS[kind]) + (150,)
             for _ in range(7):
-                pygame.draw.circle(sp, col, (random.randint(10, 30), random.randint(10, 30)), random.randint(3, 8))
+                draw.circle(sp, col, (random.randint(10, 30), random.randint(10, 30)), random.randint(3, 8))
             self.splats[kind] = sp
         self.text_cache = {}
         self.lobby_cache = None
         self.special_sprites = {k: make_special_sprites(k) for k in SPECIALS}
         self.boss_sprites = {k: make_boss_sprites(k) for k in BOSS_KINDS + ('santa',)}
-        self.boss_shadow = pygame.transform.smoothscale(self.ghoul_shadow, (40, 15))
+        self.boss_shadow = transform.smoothscale(self.ghoul_shadow, (40, 15))
         self.bosses = []
         self.boss_shots = []
         self.boss_pending = None   # (kind, hp) of the boss this wave still has to bring
@@ -2625,12 +2758,12 @@ class Game:
         self.gibs = []       # [x, y, vx, vy, z, vz, angle, spin, surf] flying limbs
         self.race_time = 0.0
         self.finishers = 0
-        self.spec_sprites = {k: {f: pygame.transform.smoothscale(self.ghoul_sprites[k][('base', f)], (25, 25))
+        self.spec_sprites = {k: {f: transform.smoothscale(self.ghoul_sprites[k][('base', f)], (25, 25))
                                  for f in (1, -1)} for k in GHOUL_KINDS}
         self.gib_sprites = {k: make_gib_sprites(k) for k in GHOUL_KINDS}
-        self.blood_dot = pygame.Surface((10, 10), pygame.SRCALPHA)
-        pygame.draw.circle(self.blood_dot, (130, 8, 12, 180), (5, 5), 4)
-        self.spec_shadow = pygame.transform.smoothscale(self.ghoul_shadow, (18, 7))
+        self.blood_dot = Pic((10, 10), pygame.SRCALPHA)
+        draw.circle(self.blood_dot, (130, 8, 12, 180), (5, 5), 4)
+        self.spec_shadow = transform.smoothscale(self.ghoul_shadow, (18, 7))
         self.flow = None
         self.flow_timer = 0.0
         self.wave = 0
@@ -2750,8 +2883,8 @@ class Game:
 
     def draw_touch_buttons(self, dst):
         for name, (label, r) in self.touch_buttons().items():
-            pygame.draw.rect(dst, (38, 92, 52) if name == 'start' else (40, 44, 54), r, border_radius=12)
-            pygame.draw.rect(dst, (240, 220, 120), r, 2, border_radius=12)
+            draw.rect(dst, (38, 92, 52) if name == 'start' else (40, 44, 54), r, border_radius=12)
+            draw.rect(dst, (240, 220, 120), r, 2, border_radius=12)
             self.text(label, self.font_hud if len(label) > 14 else self.font_small, (240, 240, 240), r.center, dst, shadow=False)
 
     def lobby_card(self, i):
@@ -2806,13 +2939,13 @@ class Game:
     def draw_menu_button(self, dst):
         r = self.full_button()
         if r:
-            pygame.draw.rect(dst, (40, 44, 54), r, border_radius=10)
-            pygame.draw.rect(dst, (240, 220, 120), r, 2, border_radius=10)
+            draw.rect(dst, (40, 44, 54), r, border_radius=10)
+            draw.rect(dst, (240, 220, 120), r, 2, border_radius=10)
             self.text(self.full_label(), self.font_hud, (240, 240, 240), r.center, dst, shadow=False)
         r = self.menu_button()
         if r:
-            pygame.draw.rect(dst, (40, 44, 54), r, border_radius=10)
-            pygame.draw.rect(dst, (240, 220, 120), r, 2, border_radius=10)
+            draw.rect(dst, (40, 44, 54), r, border_radius=10)
+            draw.rect(dst, (240, 220, 120), r, 2, border_radius=10)
             self.text("Nastavitve (N)", self.font_hud, (240, 240, 240), r.center, dst, shadow=False)
 
     def player_for_pad(self, pid):
@@ -3649,8 +3782,8 @@ class Game:
         sp = t.player.sprites
         deg = -math.degrees(t.angle)
         self.arena.scorch_mark(t.x, t.y, big=True)
-        self.arena.decal(pygame.transform.rotozoom(sp['wreck'], deg, 1), t.x, t.y)
-        self.arena.decal(pygame.transform.rotozoom(sp['wreck_turret'], -math.degrees(t.turret), 1), t.x, t.y)
+        self.arena.decal(transform.rotozoom(sp['wreck'], deg, 1), t.x, t.y)
+        self.arena.decal(transform.rotozoom(sp['wreck_turret'], -math.degrees(t.turret), 1), t.x, t.y)
         for _ in range(34):
             a = random.uniform(0, math.tau)
             s = random.uniform(30, 230)
@@ -4375,22 +4508,22 @@ class Game:
         if self.place_cd > 0:   # still on cooldown: grey, with the wait shown as a shrinking arc
             col = (120, 120, 128) if ok else col
         rect = pygame.Rect(c * T, HUD + r * T, T, T)
-        pygame.draw.rect(w, col, rect, 3, border_radius=4)
+        draw.rect(w, col, rect, 3, border_radius=4)
         if not ok:
-            pygame.draw.line(w, col, rect.topleft, rect.bottomright, 3)
-            pygame.draw.line(w, col, rect.topright, rect.bottomleft, 3)
+            draw.line(w, col, rect.topleft, rect.bottomright, 3)
+            draw.line(w, col, rect.topright, rect.bottomleft, 3)
         for p in self.players:   # the no-build zones, shown when the cursor comes close
             t = p.tank
             if t and t.alive and math.hypot(t.x - self.cursor[0], t.y - self.cursor[1]) < BUILDER_MIN_DIST + 2 * T:
-                pygame.draw.circle(w, (230, 50, 45), (t.x, t.y), BUILDER_MIN_DIST, 2)
+                draw.circle(w, (230, 50, 45), (t.x, t.y), BUILDER_MIN_DIST, 2)
         x, y = self.cursor
-        pygame.draw.circle(w, (255, 255, 255), (x, y), 5, 2)
+        draw.circle(w, (255, 255, 255), (x, y), 5, 2)
         if self.place_cd > 0:
             k = self.place_cd / BUILDER_PLACE_CD
-            pygame.draw.arc(w, (255, 255, 255), (x - 13, y - 13, 26, 26), math.pi / 2, math.pi / 2 + math.tau * k, 3)
+            draw.arc(w, (255, 255, 255), (x - 13, y - 13, 26, 26), math.pi / 2, math.pi / 2 + math.tau * k, 3)
 
     def draw_builder_hud(self, p, x0):
-        self.screen.blit(pygame.transform.smoothscale(self.arena.brick_tiles[0], (24, 24)), (x0 + 2, HUD // 2 - 12))
+        self.screen.blit(transform.smoothscale(self.arena.brick_tiles[0][0], (24, 24)), (x0 + 2, HUD // 2 - 12))
         self.screen.blit(self.render(self.font_hud, f"P{p.idx + 1}", p.color), (x0 + 30, 11))
         self.screen.blit(self.render(self.font_tiny, "NAGAJIVEC", (230, 150, 90)), (x0 + 62, 3))
         k = 1 - max(0.0, self.place_cd) / BUILDER_PLACE_CD   # cooldown bar: full means the next brick is ready
@@ -4793,7 +4926,7 @@ class Game:
                     g[3] *= 0.5
                     g[7] *= 0.5
                 else:
-                    tr.decal(pygame.transform.rotate(g[8], g[6]), g[0], g[1])
+                    tr.decal(transform.rotate(g[8], g[6]), g[0], g[1])
                     g[5] = None
         self.gibs = [g for g in self.gibs if g[5] is not None]
 
@@ -4850,37 +4983,56 @@ class Game:
         img = self.render(font, s, color)
         rect = img.get_rect(center=center)
         if shadow:
-            dst.blit(self.render(font, s, (0, 0, 0)), rect.move(3, 3))
+            dst.blit(self.render(font, s, (8, 10, 14)), rect.move(1.5, 2))
         dst.blit(img, rect)
 
     def draw_tank(self, dst, t):
         pl = t.player
         white = t.flash > 0
         body = 'body_white' if white else int(t.tread_phase / 1.2) % 4
-        blit_center(dst, pl.rotated('shadow', t.angle), t.x + 4, t.y + 5)
+        blit_center(dst, pl.rotated('shadow', t.angle), t.x + 5, t.y + 6)
         blit_center(dst, pl.rotated(body, t.angle), t.x, t.y)
         rx = t.x - math.cos(t.turret) * t.recoil
         ry = t.y - math.sin(t.turret) * t.recoil
         blit_center(dst, pl.rotated('turret_white' if white else 'turret', t.turret), rx, ry)
 
+    def puff(self, name, radius, strength):
+        """Fire (added to what is below) or smoke of the given radius; strength fades it, 0 to 1."""
+        size, level = max(2, round(radius)), clamp(round(strength * 8), 1, 8)
+        key = (name, size, level)
+        img = self.puff_cache.get(key)
+        if img is None:
+            if len(self.puff_cache) > 900:
+                self.puff_cache.clear()
+            img = transform.smoothscale(art(name), (size * 2, size * 2))
+            v = level * 255 // 8
+            img.fill((v, v, v) if name[0] == 'f' else (255, 255, 255, v), special_flags=pygame.BLEND_RGB_MULT if name[0] == 'f' else pygame.BLEND_RGBA_MULT)
+            self.puff_cache[key] = img
+        return img
+
     def draw_particles(self, dst):
         glows = []
+        for p in self.particles:        # smoke first: fire shines through it
+            if p[6] == 'smoke':
+                k = p[4] / p[5]
+                img = self.puff(f'smoke{int(p[7] * 97) % 3}.png', p[7] * (3.0 - 1.3 * k), min(1.0, k * 1.3) * 0.62)
+                blit_center(dst, img, p[0], p[1])
         for p in self.particles:
             k = p[4] / p[5]
             kind = p[6]
             if kind == 'fire':
-                pygame.draw.circle(dst, lerp_color((150, 40, 10), (255, 240, 150), k), (p[0], p[1]), max(1, p[7] * k))
-                glows.append((p[0], p[1], p[7] * k * 2.5))
-            elif kind == 'smoke':
-                pygame.draw.circle(dst, lerp_color(FLOOR, (115, 115, 112), k), (p[0], p[1]), p[7] * (1.6 - 0.6 * k))
+                img = self.puff(f'fire{int(p[7] * 97) % 3}.png', p[7] * (1.0 + 1.1 * k), min(1.0, k * 1.35) * 0.8)
+                size = img.get_width() / 2
+                dst.blit(img, (p[0] - size, p[1] - size), special_flags=pygame.BLEND_RGB_ADD)
+                glows.append((p[0], p[1], p[7] * k * 3.4))
             elif kind == 'spark':
-                pygame.draw.circle(dst, p[8], (p[0], p[1]), max(1, p[7] * k))
-            else:
+                draw.circle(dst, p[8], (p[0], p[1]), max(0.7, p[7] * k * 0.8))
+            elif kind != 'smoke':
                 sz = max(1, p[7] * (0.4 + 0.6 * k))
                 dst.fill(p[8], (p[0] - sz / 2, p[1] - sz / 2, sz, sz))
         for x, y, rad in glows:
-            if rad >= 4:
-                add_glow(dst, (150, 70, 15), x, y, int(rad / 2) * 2)
+            if rad >= 6:
+                add_glow(dst, (64, 32, 8), x, y, rad)
 
     def draw_crate(self, w, crate):
         x, y, life, age = crate
@@ -4890,9 +5042,9 @@ class Game:
         scale = pop * (1.25 - 0.25 * pop) * (1 + 0.05 * math.sin(self.now * 6))
         add_glow(w, (110, 85, 20), x, y, 34 + int(3 * math.sin(self.now * 5)))
         blit_center(w, self.crate_shadow, x + 4, y + 5)
-        blit_center(w, pygame.transform.rotozoom(self.crate_sprite, math.sin(self.now * 2) * 6, max(0.05, scale)), x, y - 2)
+        blit_center(w, transform.rotozoom(self.crate_sprite, math.sin(self.now * 2) * 6, max(0.05, scale)), x, y - 2)
         frac = life / CRATE_LIFE
-        pygame.draw.arc(w, (255, 215, 90), (x - 23, y - 25, 46, 46), math.pi / 2, math.pi / 2 + math.tau * frac, 2)
+        draw.arc(w, (255, 215, 90), (x - 23, y - 25, 46, 46), math.pi / 2, math.pi / 2 + math.tau * frac, 2)
 
     def draw_ghoul(self, w, gh):
         spr = self.ghoul_sprites[gh.kind]
@@ -4904,12 +5056,12 @@ class Game:
         scale = 1.0 - max(0.0, gh.emerge) / GHOUL_EMERGE
         if scale <= 0.05:
             return
-        sh = self.ghoul_shadow if not ghost else pygame.transform.rotozoom(self.ghoul_shadow, 0, 0.7)
+        sh = self.ghoul_shadow if not ghost else transform.rotozoom(self.ghoul_shadow, 0, 0.7)
         blit_center(w, sh, gh.x, gh.y + (16 if ghost else 13))
-        blit_center(w, pygame.transform.rotozoom(img, ang, scale), gh.x, gh.y - 2 + bob)
+        blit_center(w, transform.rotozoom(img, ang, scale), gh.x, gh.y - 2 + bob)
         if gh.hp < gh.max_hp and gh.emerge <= 0:
             for i in range(gh.max_hp):
-                self.world.fill((220, 60, 50) if i < gh.hp else (60, 60, 65), (gh.x - gh.max_hp * 3 + 1 + i * 6, gh.y - 26, 5, 4))
+                w.fill((220, 60, 50) if i < gh.hp else (60, 60, 65), (gh.x - gh.max_hp * 3 + 1 + i * 6, gh.y - 26, 5, 4))
 
     def draw_webs(self, w):
         for (c, r), life in self.webs.items():
@@ -4917,9 +5069,9 @@ class Game:
             x, y = tile_center(c, r)
             h = T / 2 - 2
             for dx, dy in ((h, 0), (0, h), (h * 0.7, h * 0.7), (h * 0.7, -h * 0.7)):
-                pygame.draw.line(w, col, (x - dx, y - dy), (x + dx, y + dy))
+                draw.line(w, col, (x - dx, y - dy), (x + dx, y + dy))
             for k in (0.4, 0.8):
-                pygame.draw.polygon(w, col, [(x + math.cos(a * math.pi / 4) * h * k, y + math.sin(a * math.pi / 4) * h * k)
+                draw.polygon(w, col, [(x + math.cos(a * math.pi / 4) * h * k, y + math.sin(a * math.pi / 4) * h * k)
                                              for a in range(8)], 1)
 
     def draw_boss(self, w, b):
@@ -4933,7 +5085,7 @@ class Game:
             ax, ay, d = b.aim
             for k in range(BOSS_R + 6, int(d), 22):
                 x, y = b.x + ax * k, b.y + ay * k
-                pygame.draw.line(w, (255, 70, 50), (x, y), (x + ax * 10, y + ay * 10), 3)
+                draw.line(w, (255, 70, 50), (x, y), (x + ax * 10, y + ay * 10), 3)
         flying = b.kind in FLYING_BOSSES
         if b.kind == 'santa' and scale >= 1:
             self.draw_santa_aim(w, b)
@@ -4947,62 +5099,62 @@ class Game:
             add_glow(w, (40, 20, 70), b.x, b.y, 44)
         img = spr[(state, b.face)]
         if scale < 1:
-            img = pygame.transform.rotozoom(img, 0, scale)
+            img = transform.rotozoom(img, 0, scale)
         blit_center(w, img, b.x, b.y - 4 + bob)
         if b.kind == 'knight' and b.armed and scale >= 1:
-            sw = spr['sword'] if b.face > 0 else pygame.transform.flip(spr['sword'], True, False)
+            sw = spr['sword'] if b.face > 0 else transform.flip(spr['sword'], True, False)
             blit_center(w, sw, b.x + b.face * 22, b.y - 6 + bob)
 
     def draw_santa_aim(self, w, b):
         if b.throw is not None:   # landing circle and the arc the gift will fly
             tx, ty = self.santa_target(b)
-            pygame.draw.circle(w, (230, 40, 40), (tx, ty), GIFT_RADIUS + 2 * math.sin(self.now * 12), 3)
-            pygame.draw.circle(w, (255, 90, 80), (tx, ty), 6, 2)
+            draw.circle(w, (230, 40, 40), (tx, ty), GIFT_RADIUS + 2 * math.sin(self.now * 12), 3)
+            draw.circle(w, (255, 90, 80), (tx, ty), 6, 2)
             peak = 4 * (30 + math.hypot(tx - b.x, ty - b.y) * 0.2)
             for i in range(1, 8):
                 k = i / 8
-                pygame.draw.circle(w, (255, 230, 160), (b.x + (tx - b.x) * k, b.y + (ty - b.y) * k - peak * k * (1 - k)), 2)
+                draw.circle(w, (255, 230, 160), (b.x + (tx - b.x) * k, b.y + (ty - b.y) * k - peak * k * (1 - k)), 2)
         else:   # an arrow in the player's colour shows where he's aiming
             ca, sa = math.cos(b.angle), math.sin(b.angle)
             x, y = b.x + ca * 36, b.y + sa * 36
-            pygame.draw.polygon(w, self.solo_player.color, [(x + ca * 9, y + sa * 9), (x - sa * 6, y + ca * 6), (x + sa * 6, y - ca * 6)])
+            draw.polygon(w, self.solo_player.color, [(x + ca * 9, y + sa * 9), (x - sa * 6, y + ca * 6), (x + sa * 6, y - ca * 6)])
 
     def draw_boss_shots(self, w):
         for s in self.boss_shots:
             if s.kind == 'sword':
-                img = pygame.transform.rotate(self.boss_sprites['knight']['sword'], -math.degrees(s.spin))
+                img = transform.rotate(self.boss_sprites['knight']['sword'], -math.degrees(s.spin))
                 add_glow(w, (50, 30, 80), s.x, s.y, 26)
                 blit_center(w, img, s.x, s.y)
             elif s.kind == 'web':
-                pygame.draw.circle(w, (235, 235, 245), (s.x, s.y), 7)
+                draw.circle(w, (235, 235, 245), (s.x, s.y), 7)
                 for k in range(3):
                     a = s.spin + k * math.pi / 3
-                    pygame.draw.line(w, (170, 170, 185), (s.x - math.cos(a) * 9, s.y - math.sin(a) * 9),
+                    draw.line(w, (170, 170, 185), (s.x - math.cos(a) * 9, s.y - math.sin(a) * 9),
                                      (s.x + math.cos(a) * 9, s.y + math.sin(a) * 9))
             elif s.kind == 'spit':
                 add_glow(w, (40, 90, 10), s.x, s.y, 20)
-                pygame.draw.circle(w, (150, 230, 60), (s.x, s.y), 6)
-                pygame.draw.circle(w, (220, 255, 160), (s.x - 2, s.y - 2), 2)
+                draw.circle(w, (150, 230, 60), (s.x, s.y), 6)
+                draw.circle(w, (220, 255, 160), (s.x - 2, s.y - 2), 2)
             elif s.kind == 'cat':
                 cat = self.boss_sprites['witch']['cat']
                 blit_center(w, self.ghoul_shadow, s.x, s.y + 8)
                 if s.fuse is not None:
                     if int(s.fuse * 12) % 2:
-                        pygame.draw.circle(w, (255, 60, 40), (s.x, s.y), CAT_RADIUS, 2)
+                        draw.circle(w, (255, 60, 40), (s.x, s.y), CAT_RADIUS, 2)
                     blit_center(w, cat, s.x, s.y - 4)
                 else:
-                    blit_center(w, pygame.transform.rotate(cat, -math.degrees(s.spin)), s.x, s.y - s.z)
+                    blit_center(w, transform.rotate(cat, -math.degrees(s.spin)), s.x, s.y - s.z)
                 add_glow(w, (120, 60, 10), s.x + 9, s.y - s.z - 9, 12)   # the fuse
             else:
                 gift = self.boss_sprites['santa']['gifts'][int(s.sx + s.sy) % len(GIFT_LOOKS)]
                 blit_center(w, self.ghoul_shadow, s.x, s.y + 8)
                 if s.fuse is not None:
                     if int(s.fuse * 12) % 2:
-                        pygame.draw.circle(w, (255, 60, 40), (s.x, s.y), GIFT_RADIUS, 2)
+                        draw.circle(w, (255, 60, 40), (s.x, s.y), GIFT_RADIUS, 2)
                         add_glow(w, (120, 40, 20), s.x, s.y, 24)
                     blit_center(w, gift, s.x, s.y - 4)
                 else:
-                    blit_center(w, pygame.transform.rotate(gift, -math.degrees(s.spin)), s.x, s.y - s.z)
+                    blit_center(w, transform.rotate(gift, -math.degrees(s.spin)), s.x, s.y - s.z)
 
     def draw_race_tank(self, dst, t):
         p = t.player
@@ -5018,8 +5170,8 @@ class Game:
         else:   # airborne tanks grow as they get closer to the camera
             sc = RACE_SCALE * (1 + t.z / 70)
             src = p.sprites['bodies'][body] if isinstance(body, int) else p.sprites[body]
-            blit_center(dst, pygame.transform.rotozoom(src, -math.degrees(t.angle), sc), t.x, y)
-            blit_center(dst, pygame.transform.rotozoom(p.sprites[turret], -math.degrees(t.turret), sc), rx, ry)
+            blit_center(dst, transform.rotozoom(src, -math.degrees(t.angle), sc), t.x, y)
+            blit_center(dst, transform.rotozoom(p.sprites[turret], -math.degrees(t.turret), sc), rx, ry)
 
     def draw_race_world(self, w):
         tr = self.track
@@ -5029,7 +5181,7 @@ class Game:
         for t in tanks:
             blit_center(w, t.player.race_sprite('shadow', t.angle), t.x + 2 + t.z * 0.35, t.y + 3 + t.z * 0.2)
         for g in self.gibs:
-            pygame.draw.circle(w, (30, 40, 25), (g[0] + g[4] * 0.3, g[1] + 1), 3)
+            draw.circle(w, (30, 40, 25), (g[0] + g[4] * 0.3, g[1] + 1), 3)
         # everything standing on the ground is drawn back to front
         objs = [(y, 0, (x, y, v)) for x, y, v in tr.trees]
         objs += [(gh.y, 1, gh) for gh in self.spectators]
@@ -5062,11 +5214,11 @@ class Game:
             col = b.owner.player.color
             y = b.y - b.z
             add_glow(w, tuple(c // 2 for c in col), b.x, y, 12)
-            pygame.draw.circle(w, col, (b.x, y), BULLET_R)
-            pygame.draw.circle(w, (255, 255, 255), (b.x, y), 2)
+            draw.circle(w, col, (b.x, y), BULLET_R)
+            draw.circle(w, (255, 255, 255), (b.x, y), 2)
         self.draw_particles(w)
         for g in self.gibs:
-            blit_center(w, pygame.transform.rotate(g[8], g[6]), g[0], g[1] - g[4])
+            blit_center(w, transform.rotate(g[8], g[6]), g[0], g[1] - g[4])
         for _, _, t in sorted(air, key=lambda o: o[0]):
             self.draw_race_tank(w, t)
         for x, y, t, mt, rad in self.flashes:
@@ -5077,7 +5229,7 @@ class Game:
                 self.text(str(t.place), self.font_tiny, t.player.color, (t.x, t.y - t.z - 17), w, shadow=True)
         for x, y, t, mt in self.rings:
             k = t / mt
-            pygame.draw.circle(w, lerp_color((255, 255, 255), (150, 200, 255), k), (x, y), 6 + 40 * k, max(1, int(5 * (1 - k))))
+            draw.circle(w, lerp_color((255, 255, 255), (150, 200, 255), k), (x, y), 6 + 40 * k, max(1, int(5 * (1 - k))))
         for s, x, y, t, col in self.texts:
             img = self.font_hud.render(s, True, col)
             img.set_alpha(int(255 * (1 - t)))
@@ -5087,15 +5239,15 @@ class Game:
         step = round(r.ang / math.tau * 72) % 72
         img = self.rider_cache.get(step)
         if img is None:
-            img = self.rider_cache[step] = pygame.transform.rotozoom(self.rider_sprite, -step * 5, 1)
+            img = self.rider_cache[step] = transform.rotozoom(self.rider_sprite, -step * 5, 1)
         blit_center(w, self.spec_shadow, r.x + 2, r.y + 4)
         add_glow(w, (130, 50, 10), r.x, r.y, 30)
         blit_center(w, img, r.x, r.y)
         if r.whip:   # burning chain
             pts = [(r.x + (r.whip[0] - r.x) * k / 6 + random.uniform(-4, 4), r.y + (r.whip[1] - r.y) * k / 6 + random.uniform(-4, 4))
                    for k in range(7)]
-            pygame.draw.lines(w, (255, 140, 40), False, pts, 3)
-            pygame.draw.lines(w, (255, 230, 150), False, pts, 1)
+            draw.lines(w, (255, 140, 40), False, pts, 3)
+            draw.lines(w, (255, 230, 150), False, pts, 1)
 
     def draw_specials(self, w, tanks):
         for t in tanks:
@@ -5103,37 +5255,37 @@ class Game:
                 tx = clamp(t.x + math.cos(t.turret) * t.mortar_aim, 0, W)
                 ty = clamp(t.y + math.sin(t.turret) * t.mortar_aim, HUD, H)
                 pulse = 2 * math.sin(self.now * 12)
-                pygame.draw.circle(w, (230, 40, 40), (tx, ty), MORTAR_RADIUS + pulse, 3)
-                pygame.draw.circle(w, (255, 90, 80), (tx, ty), 6, 2)
+                draw.circle(w, (230, 40, 40), (tx, ty), MORTAR_RADIUS + pulse, 3)
+                draw.circle(w, (255, 90, 80), (tx, ty), 6, 2)
                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    pygame.draw.line(w, (230, 40, 40), (tx + dx * 12, ty + dy * 12), (tx + dx * 24, ty + dy * 24), 2)
+                    draw.line(w, (230, 40, 40), (tx + dx * 12, ty + dy * 12), (tx + dx * 24, ty + dy * 24), 2)
                 for i in range(1, 8):   # dotted path
                     k = i / 8
-                    pygame.draw.circle(w, (255, 120, 110), (t.x + (tx - t.x) * k, t.y + (ty - t.y) * k - 4 * 30 * k * (1 - k)), 2)
+                    draw.circle(w, (255, 120, 110), (t.x + (tx - t.x) * k, t.y + (ty - t.y) * k - 4 * 30 * k * (1 - k)), 2)
             if t.special:   # held weapon: icon with a recharge arc
                 ix, iy = t.x + 22, t.y - 22
-                pygame.draw.circle(w, (20, 22, 28), (ix, iy), 12)
+                draw.circle(w, (20, 22, 28), (ix, iy), 12)
                 icon = self.special_sprites[t.special][1]
                 if t.special_charge > 0:
                     frac = 1 - t.special_charge / t.special_recharge
-                    pygame.draw.arc(w, (150, 150, 160), (ix - 12, iy - 12, 24, 24), math.pi / 2, math.pi / 2 + math.tau * frac, 2)
+                    draw.arc(w, (150, 150, 160), (ix - 12, iy - 12, 24, 24), math.pi / 2, math.pi / 2 + math.tau * frac, 2)
                     icon = icon.copy()
                     icon.set_alpha(90)
                 else:
-                    pygame.draw.circle(w, SPECIAL_COLORS[t.special], (ix, iy), 12, 2)
+                    draw.circle(w, SPECIAL_COLORS[t.special], (ix, iy), 12, 2)
                 blit_center(w, icon, ix, iy)
         for m in self.missiles:
             if m.kind == 'rocket':
                 add_glow(w, (170, 80, 25), m.x, m.y, 30)
-                img = pygame.transform.rotozoom(self.special_sprites['rocket'][1], -math.degrees(m.a), 1.7)
+                img = transform.rotozoom(self.special_sprites['rocket'][1], -math.degrees(m.a), 1.7)
                 blit_center(w, img, m.x, m.y)
             else:
-                pygame.draw.circle(w, (230, 40, 40), (m.tx, m.ty), MORTAR_RADIUS * (1 - 0.3 * m.t / m.dur), 2)
+                draw.circle(w, (230, 40, 40), (m.tx, m.ty), MORTAR_RADIUS * (1 - 0.3 * m.t / m.dur), 2)
                 sh = 4 + 4 * (1 - m.z / (m.peak + 1))
-                pygame.draw.ellipse(w, (20, 20, 20), (m.x - sh, m.y - sh / 2, sh * 2, sh))
-                pygame.draw.circle(w, (20, 20, 22), (m.x, m.y - m.z), 8 + m.z / 40)
-                pygame.draw.circle(w, (150, 150, 160), (m.x, m.y - m.z), 6 + m.z / 40)
-                pygame.draw.circle(w, (230, 230, 240), (m.x - 2, m.y - m.z - 2), 2 + m.z / 80)
+                draw.ellipse(w, (20, 20, 20), (m.x - sh, m.y - sh / 2, sh * 2, sh))
+                draw.circle(w, (20, 20, 22), (m.x, m.y - m.z), 8 + m.z / 40)
+                draw.circle(w, (150, 150, 160), (m.x, m.y - m.z), 6 + m.z / 40)
+                draw.circle(w, (230, 230, 240), (m.x - 2, m.y - m.z - 2), 2 + m.z / 80)
         for (x0, y0), (x1, y1), life in self.zaps:   # jagged bolts, re-randomised every frame so they crackle
             d = math.hypot(x1 - x0, y1 - y0) or 1
             nx, ny = -(y1 - y0) / d, (x1 - x0) / d
@@ -5142,22 +5294,20 @@ class Game:
                 k, off = i / 8, random.uniform(-9, 9)
                 pts.append((x0 + (x1 - x0) * k + nx * off, y0 + (y1 - y0) * k + ny * off))
             pts.append((x1, y1))
-            pygame.draw.lines(w, (90, 170, 255), False, pts, 5)
-            pygame.draw.lines(w, (230, 245, 255), False, pts, 2)
+            draw.lines(w, (90, 170, 255), False, pts, 5)
+            draw.lines(w, (230, 245, 255), False, pts, 2)
             add_glow(w, (40, 80, 140), x1, y1, 26)
 
     def draw_world(self):
-        w = self.world
+        w = self.world if self.shake > 0 else self.screen      # copying a whole picture is slow, so only to shake it
         if self.mode == 'race':
             self.draw_race_world(w)
         else:
             self.draw_arena_world(w)
-        ox = oy = 0
         if self.shake > 0:
             amp = self.shake * 14
-            ox, oy = random.uniform(-amp, amp), random.uniform(-amp, amp)
-            self.screen.fill((0, 0, 0))     # only a shaken world leaves edges uncovered; full fills are slow in browsers
-        self.screen.blit(w, (ox, oy))
+            self.screen.fill((0, 0, 0))     # only a shaken world leaves edges uncovered
+            self.screen.blit(w, (random.uniform(-amp, amp), random.uniform(-amp, amp)))
 
     def draw_arena_world(self, w):
         self.arena.draw_ground(w, self.now)
@@ -5168,7 +5318,7 @@ class Game:
         tanks = [p.tank for p in self.players if p.tank and p.tank.alive]
         for pk in self.pickups:
             if pk[2] > 2 or int(pk[2] * 8) % 2:
-                blit_center(w, pygame.transform.rotozoom(self.crate_sprite, math.sin(self.now * 3) * 8, 0.6), pk[0], pk[1])
+                blit_center(w, transform.rotozoom(self.crate_sprite, math.sin(self.now * 3) * 8, 0.6), pk[0], pk[1])
         if self.packet:
             x, y, kind, life, age = self.packet
             if life > 2 or int(life * 8) % 2:
@@ -5176,9 +5326,9 @@ class Game:
                 add_glow(w, tuple(c // 2 for c in col), x, y, 36 + int(4 * math.sin(self.now * 6)))
                 blit_center(w, self.crate_shadow, x + 4, y + 5)
                 pop = min(1.0, age / 0.25)
-                blit_center(w, pygame.transform.rotozoom(self.special_sprites[kind][0], math.sin(self.now * 3) * 8,
+                blit_center(w, transform.rotozoom(self.special_sprites[kind][0], math.sin(self.now * 3) * 8,
                                                          max(0.05, pop * (1.1 + 0.08 * math.sin(self.now * 7)))), x, y - 2)
-                pygame.draw.arc(w, col, (x - 24, y - 26, 48, 48), math.pi / 2, math.pi / 2 + math.tau * life / SPECIAL_PACKET_LIFE, 2)
+                draw.arc(w, col, (x - 24, y - 26, 48, 48), math.pi / 2, math.pi / 2 + math.tau * life / SPECIAL_PACKET_LIFE, 2)
         if self.webs:
             self.draw_webs(w)
         for gh in self.ghouls:
@@ -5193,10 +5343,12 @@ class Game:
             self.draw_tank(w, t)
         for b in self.bullets:
             col = b.owner.player.color
-            add_glow(w, tuple(c // 2 for c in col), b.x, b.y, 16)
-            pygame.draw.line(w, col, (b.x, b.y), (b.x - b.vx * 0.012, b.y - b.vy * 0.012), 5)
-            pygame.draw.circle(w, col, (b.x, b.y), BULLET_R + 1)
-            pygame.draw.circle(w, (255, 255, 255), (b.x, b.y), 2.5)
+            for k in range(5, 0, -1):       # a trail of light
+                add_glow(w, tuple(c * (6 - k) // 11 for c in col), b.x - b.vx * 0.009 * k, b.y - b.vy * 0.009 * k, 13 - k * 1.6)
+            add_glow(w, tuple(c * 2 // 3 for c in col), b.x, b.y, 24)
+            draw.line(w, lerp_color(col, (255, 255, 255), 0.45), (b.x, b.y), (b.x - b.vx * 0.016, b.y - b.vy * 0.016), 3)
+            for size in (12, 8, 6):
+                add_glow(w, (255, 255, 255), b.x, b.y, size)
         self.draw_particles(w)
         self.draw_specials(w, tanks)
         for x, y, t, mt, rad in self.flashes:
@@ -5228,27 +5380,26 @@ class Game:
             self.draw_builder_cursor(w)
         for x, y, t, mt in self.rings:
             k = t / mt
-            pygame.draw.circle(w, lerp_color((255, 220, 150), (255, 90, 30), k), (x, y), 10 + 90 * k, max(1, int(7 * (1 - k))))
+            draw.circle(w, lerp_color((255, 220, 150), (255, 90, 30), k), (x, y), 10 + 90 * k, max(1, int(7 * (1 - k))))
         for s, x, y, t, col in self.texts:
             img = self.font_hud.render(s, True, col)
             img.set_alpha(int(255 * (1 - t)))
             w.blit(img, img.get_rect(center=(round(x), round(y))))
 
     def draw_hud(self):
-        self.screen.fill((22, 24, 28), (0, 0, W, HUD))
-        pygame.draw.line(self.screen, (60, 64, 70), (0, HUD - 1), (W, HUD - 1))
+        self.screen.fill((13, 16, 22), (0, 0, W, HUD))
         slot = W // MAX_PLAYERS
         for p in self.players:
             x0 = p.idx * slot + 8
+            draw.rect(self.screen, (28, 34, 45), (x0 - 4, 2, slot - 8, HUD - 4), border_radius=9)
+            draw.rect(self.screen, p.color, (x0 - 4, 9, 2.5, HUD - 18), border_radius=1)
             if self.mode == 'santa' and p is self.solo_player:
                 self.draw_santa_hud(p, x0)
             elif self.mode == 'builder' and p is self.solo_player:
                 self.draw_builder_hud(p, x0)
             else:
-                icon = pygame.transform.rotozoom(p.sprites['body'], 0, 0.7)
-                self.screen.blit(icon, icon.get_rect(center=(x0 + 14, HUD // 2)))
-                tur = pygame.transform.rotozoom(p.sprites['turret'], 0, 0.7)
-                self.screen.blit(tur, tur.get_rect(center=(x0 + 14, HUD // 2)))
+                for part in ('body', 'turret'):
+                    blit_center(self.screen, p.race_sprite(part, 0.0), x0 + 14, HUD / 2)
                 self.screen.blit(self.render(self.font_hud, f"P{p.idx + 1}", p.color), (x0 + 30, 11))
                 t = p.tank
                 hp = t.hp if t and t.alive else 0
@@ -5258,15 +5409,14 @@ class Game:
                     info = "CILJ" if t and t.finished else f"KROG {lap}/{RACE_LAPS}"
                     self.screen.blit(self.render(self.font_tiny, info, (225, 225, 225)), (x0 + 62, 3))
                     if t and len(self.players) > 1:
-                        self.screen.blit(self.render(self.font_tiny, ORDINALS[t.place - 1], p.color), (x0 + 128, 3))
+                        self.screen.blit(self.render(self.font_tiny, ORDINALS[t.place - 1], p.color), (x0 + 134, 3))
                 else:
                     for i in range(t.max_hp if t else TANK_HP):
-                        col = (230, 70, 60) if i < hp else (70, 70, 75)
-                        self.screen.fill(col, (x0 + 62 + i * 14, 6, 11, 10))
+                        draw.rect(self.screen, (255, 82, 82) if i < hp else (54, 62, 76), (x0 + 62 + i * 14, 6, 11, 9), border_radius=3)
                 empty_flash = t and t.alive and ammo == 0 and int(self.now * 4) % 2
                 for i in range(MAX_AMMO):      # two rows, the upper one is the first to fill
-                    col = (230, 185, 70) if i < ammo else ((150, 50, 45) if empty_flash else (60, 60, 65))
-                    self.screen.fill(col, (x0 + 62 + i % 12 * 5, 20 + i // 12 * 7, 3, 6))
+                    col = (255, 200, 76) if i < ammo else ((170, 52, 48) if empty_flash else (54, 62, 76))
+                    self.screen.fill(col, (x0 + 62 + i % 12 * 5, 19 + i // 12 * 7.5, 3, 5.5))
                 if self.mode in HORDE_MODES:
                     self.screen.blit(self.render(self.font_hud, f"x{p.kills}", (230, 230, 230)), (x0 + 140, 11))
                 if self.mode == 'race':
@@ -5279,16 +5429,16 @@ class Game:
                 for i in range(self.win_score() if self.mode in ('versus', 'race') else 0):
                     cx = x0 + 134 + i * 14
                     if i < p.score:
-                        pygame.draw.circle(self.screen, p.color, (cx, HUD // 2), 5)
+                        draw.circle(self.screen, p.color, (cx, HUD // 2), 5)
                     else:
-                        pygame.draw.circle(self.screen, (90, 90, 95), (cx, HUD // 2), 5, 2)
+                        draw.circle(self.screen, (90, 90, 95), (cx, HUD // 2), 5, 2)
             if p.pad_id not in self.pads and int(self.now * 2) % 2:
                 img = self.render(self.font_tiny, "NI PADA", (255, 80, 80))
-                self.screen.fill((22, 24, 28), (x0 + 60, 2, 66, HUD - 4))
+                self.screen.fill((28, 34, 45), (x0 + 60, 3, 66, HUD - 6))
                 self.screen.blit(img, img.get_rect(center=(x0 + 92, HUD // 2)))
 
     def draw_santa_hud(self, p, x0):
-        icon = pygame.transform.rotozoom(self.boss_sprites['santa'][('base', 1)], 0, 0.5)
+        icon = transform.rotozoom(self.boss_sprites['santa'][('base', 1)], 0, 0.5)
         self.screen.blit(icon, icon.get_rect(center=(x0 + 14, HUD // 2)))
         self.screen.blit(self.render(self.font_hud, f"P{p.idx + 1}", p.color), (x0 + 30, 11))
         self.screen.blit(self.render(self.font_tiny, "BOŽIČEK", (255, 110, 100)), (x0 + 62, 3))
@@ -5427,8 +5577,8 @@ class Game:
 
     def draw_quiz_card(self, sl, card):
         p = sl.player
-        pygame.draw.rect(self.screen, (28, 32, 44), card, border_radius=16)
-        pygame.draw.rect(self.screen, p.color, card, 3, border_radius=16)
+        draw.rect(self.screen, (28, 32, 44), card, border_radius=16)
+        draw.rect(self.screen, p.color, card, 3, border_radius=16)
         self.text(p.cname, self.font_hud, p.color, (card.x + 20 + self.font_hud.size(p.cname)[0] // 2, card.y + 22), shadow=False)
         if sl.finished() or p.pad_id not in self.pads:
             msg = "Končano! Počakaj ostale." if sl.finished() else "Kontroler ni povezan."
@@ -5453,13 +5603,13 @@ class Game:
             lead = lead and d == 0 and i < QUIZ_DIGITS - 1
             rect = pygame.Rect(x0 + i * (bw + gap), by, bw, bh)
             sel = i == sl.cursor and sl.solved <= 0
-            pygame.draw.rect(self.screen, (50, 56, 72) if sel else (38, 42, 56), rect, border_radius=10)
-            pygame.draw.rect(self.screen, (255, 230, 120) if sel else (90, 96, 112), rect, 3, border_radius=10)
+            draw.rect(self.screen, (50, 56, 72) if sel else (38, 42, 56), rect, border_radius=10)
+            draw.rect(self.screen, (255, 230, 120) if sel else (90, 96, 112), rect, 3, border_radius=10)
             self.text(str(d), self.font_med, (110, 115, 130) if lead else (255, 255, 255), rect.center, shadow=False)
             if sel and int(self.now * 3) % 2 == 0:
                 for sgn in (-1, 1):   # up / down arrows on the selected digit
                     ty = rect.centery + sgn * (bh // 2 + 10)
-                    pygame.draw.polygon(self.screen, (255, 230, 120),
+                    draw.polygon(self.screen, (255, 230, 120),
                                         [(rect.centerx - 8, ty - sgn * 4), (rect.centerx + 8, ty - sgn * 4), (rect.centerx, ty + sgn * 4)])
         if sl.unit:
             self.text(sl.unit, self.font_med, (220, 220, 220), (x0 + QUIZ_DIGITS * (bw + gap) + unit_w // 2 - 4, by + bh // 2), shadow=False)
@@ -5499,15 +5649,15 @@ class Game:
             p = joined.get(i)
             if p:
                 ang = self.now * 1.5 + i
-                body = pygame.transform.rotozoom(p.sprites['body'], -math.degrees(ang), 1.6)
-                tur = pygame.transform.rotozoom(p.sprites['turret'], -math.degrees(ang), 1.6)
+                body = transform.rotozoom(p.sprites['body'], -math.degrees(ang), 1.6)
+                tur = transform.rotozoom(p.sprites['turret'], -math.degrees(ang), 1.6)
                 blit_center(self.screen, body, x + bw // 2, by + 115)
                 blit_center(self.screen, tur, x + bw // 2, by + 115)
             elif int(self.now * 2) % 2:
                 self.text("Dotakni se" if 'touch' in self.pads else "Pritisni A", self.font_hud, (170, 170, 175), (x + bw // 2, by + 120), shadow=False)
 
     def render_lobby(self, key, joined, n_pads, x0, by, bw, bh, gap):
-        bg = pygame.Surface((W, H)).convert()
+        bg = Pic((W, H)).convert()
         self.arena.draw_ground(bg, 0)
         self.arena.draw_bushes(bg, 0)
         screen, self.screen = self.screen, bg     # draw with the usual helpers, but into the cache
@@ -5525,8 +5675,8 @@ class Game:
             p = joined.get(i)
             color = PLAYER_COLORS[i][0]
             rect = pygame.Rect(x, by, bw, bh)
-            pygame.draw.rect(bg, (30, 32, 36), rect, border_radius=12)
-            pygame.draw.rect(bg, color if p else (70, 72, 78), rect, 3, border_radius=12)
+            draw.rect(bg, (30, 32, 36), rect, border_radius=12)
+            draw.rect(bg, color if p else (70, 72, 78), rect, 3, border_radius=12)
             self.text(f"P{i + 1}", self.font_med, color if p else (110, 110, 115), (rect.centerx, by + 35))
             if p:
                 self.text(labels[i], self.font_tiny, (200, 200, 200), (rect.centerx, by + 190), shadow=False)
@@ -5577,7 +5727,7 @@ class Game:
 
     def make_taunt_screen(self, kind):
         """The boss that beat the tanks, large, with a gloat. Built once and drawn as one opaque blit."""
-        bg = pygame.Surface((W, H)).convert()
+        bg = Pic((W, H)).convert()
         col = BOSS_COLORS[kind]
         dark = (8, 14, 38) if kind == 'santa' else (10, 8, 14)   # Santa laughs under a winter night sky
         bg.fill(dark)
@@ -5585,14 +5735,14 @@ class Game:
         glow = 0.65 if kind == 'spider' else 0.45     # her legs are dark
         for r in range(520, 0, -8):    # glow behind the boss, opaque rings fading out
             k = (1 - r / 520) ** 2 * glow
-            pygame.draw.circle(bg, [int(d + (c - d) * k) for c, d in zip(col, dark)], (cx, cy), r)
+            draw.circle(bg, [int(d + (c - d) * k) for c, d in zip(col, dark)], (cx, cy), r)
         if kind == 'santa':
             self.paint_santa_scene(bg, cx, cy)
         else:
             self.paint_boss_scene(bg, kind, cx, cy)
 
         tx = 960
-        font = pygame.font.Font(None, 52)
+        font = Font(52)
         if kind == 'santa':
             p = self.solo_player
             self.text(f"{p.cname} BOŽIČEK ZMAGA!", self.font_med, p.color, (tx, 130 + OY), bg)
@@ -5621,10 +5771,10 @@ class Game:
     def paint_santa_scene(self, bg, cx, cy):
         rnd = random.Random(7)
         for _ in range(160):   # falling snow
-            pygame.draw.circle(bg, (205, 215, 240), (rnd.randrange(W), rnd.randrange(H)), rnd.choice((1, 1, 2, 3)))
+            draw.circle(bg, (205, 215, 240), (rnd.randrange(W), rnd.randrange(H)), rnd.choice((1, 1, 2, 3)))
         blit_center(bg, make_santa_portrait(), cx, cy - 20)
-        pygame.draw.ellipse(bg, (200, 212, 235), (-400, 585 + OY, 1700, 420 + OY))   # a snowdrift he sits behind
-        pygame.draw.ellipse(bg, (236, 241, 250), (-400, 598 + OY, 1700, 420 + OY))
+        draw.ellipse(bg, (200, 212, 235), (-400, 585 + OY, 1700, 420 + OY))   # a snowdrift he sits behind
+        draw.ellipse(bg, (236, 241, 250), (-400, 598 + OY, 1700, 420 + OY))
         for (x, y), (c, r), size in zip(((cx - 205, cy + 250), (cx + 200, cy + 255), (cx - 120, cy + 280)), GIFT_LOOKS, (90, 76, 64)):
             blit_center(bg, make_gift_sprite(c, r, size), x, y)
         for kind, x, face in (('elf', 70, 1), ('gnome', 700, -1)):   # two of his helpers, grinning
@@ -5635,21 +5785,21 @@ class Game:
         if kind == 'spider':
             for i in range(14):    # a web stretched across the corner behind her
                 a = math.pi / 2 * i / 13
-                pygame.draw.line(bg, (70, 70, 82), (0, 0), (math.cos(a) * 640, math.sin(a) * 640), 2)
+                draw.line(bg, (70, 70, 82), (0, 0), (math.cos(a) * 640, math.sin(a) * 640), 2)
             for r in range(80, 640, 80):
                 pts = [(math.cos(math.pi / 2 * i / 13) * r, math.sin(math.pi / 2 * i / 13) * r) for i in range(14)]
-                pygame.draw.lines(bg, (70, 70, 82), False, pts, 2)
+                draw.lines(bg, (70, 70, 82), False, pts, 2)
         elif kind == 'witch':
-            pygame.draw.circle(bg, (235, 230, 190), (cx + 60, cy - 90), 200)    # full moon
-            pygame.draw.circle(bg, (215, 210, 170), (cx + 10, cy - 140), 36)
-            pygame.draw.circle(bg, (215, 210, 170), (cx + 140, cy - 40), 24)
-        pygame.draw.ellipse(bg, (5, 4, 8), (cx - 230, cy + 190, 460, 70))       # shadow
+            draw.circle(bg, (235, 230, 190), (cx + 60, cy - 90), 200)    # full moon
+            draw.circle(bg, (215, 210, 170), (cx + 10, cy - 140), 36)
+            draw.circle(bg, (215, 210, 170), (cx + 140, cy - 40), 24)
+        draw.ellipse(bg, (5, 4, 8), (cx - 230, cy + 190, 460, 70))       # shadow
         if kind == 'snake':
             coil = []    # the body coiled up on the ground around her, drawn back to front
             for i, img in enumerate(big['segs']):
                 a = 1.3 + i * 0.6
                 rr = 1 - 0.3 * i / len(big['segs'])
-                img = pygame.transform.smoothscale(img, (img.get_width() * 2 // 3, img.get_height() * 2 // 3))
+                img = transform.smoothscale(img, (img.get_width() * 2 // 3, img.get_height() * 2 // 3))
                 coil.append((cy + 150 + math.sin(a) * 70 * rr, cx + math.cos(a) * 230 * rr, img))
             for y, x, img in sorted(coil, key=lambda c: c[0]):
                 blit_center(bg, img, x, y)
@@ -5734,6 +5884,23 @@ class Game:
                     pad.pressed = set()     # a key press counts once
             self.update(dt / steps, keys_down)
 
+    def watch_speed(self, dt):
+        """After 8 slow seconds of play in fine resolution, note for the next start that this device needs the coarser one."""
+        if not WEB or Q == 1 or self.slow_noted or self.state != 'play' or self.paused or self.quiz:
+            return
+        self.speed[0] += dt
+        self.speed[1] += 1
+        if self.speed[0] >= 8:
+            if self.speed[1] / self.speed[0] < 38:
+                self.slow_noted = True
+                self.texts.append(["Ob naslednjem zagonu bo slika hitrejša", W / 2, H - 70, 0.0, (255, 215, 90)])
+                try:
+                    import platform
+                    platform.window.localStorage.setItem('tankarena.v4.sharp', '0')
+                except Exception:
+                    pass
+            self.speed = [0.0, 0]
+
     async def run(self):
         added = {pygame.JOYDEVICEADDED, getattr(pygame, 'CONTROLLERDEVICEADDED', -1)}
         removed = {pygame.JOYDEVICEREMOVED, getattr(pygame, 'CONTROLLERDEVICEREMOVED', -1)}
@@ -5752,7 +5919,8 @@ class Game:
                     self.remove_pad(e.instance_id)
                 elif e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
                     if not self.page_pointer:
-                        self.pointer(e)
+                        pos = (e.pos[0] / Q, e.pos[1] / Q)
+                        self.pointer(pygame.event.Event(e.type, pos=pos, button=getattr(e, 'button', 0)))
                 elif e.type == pygame.KEYDOWN and self.menu and e.key != pygame.K_F11:
                     self.menu.key(e.key)
                 elif e.type == pygame.KEYDOWN:
@@ -5785,6 +5953,7 @@ class Game:
             for pad in list(self.pads.values()):
                 pad.poll(keys)
             self.advance(dt, bool(self.menu) and any(keys))
+            self.watch_speed(dt)
             self.show_cursor()
             self.tell_full_button()
             self.tell_touch()

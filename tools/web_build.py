@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the V3 browser version into web/tankarena/build/web.
+"""Build the V4 browser version into web/tankarena/build/web.
 
 Needs: pip install pygame==2.6.1 pygbag==0.9.3
 Runs the normal pygbag build of tanks.py, then adds tools/web_display.js (canvas sizing) and
@@ -13,8 +13,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / 'web' / 'tankarena'
-TITLE = "Tank Arena V3 - auto-aim"
-BUILD = "v3.1.1"      # shown by ?info=1, so it is clear which build a device is running
+TITLE = "Tank Arena V4"
+BUILD = "v4.0.0"      # shown by ?info=1, so it is clear which build a device is running
 
 # pygbag's runtime looks for its packages on localhost:8000 when the page is opened as "localhost", which ends in a black
 # page unless pygbag's own test server is running; 127.0.0.1 is the same computer without that special case
@@ -63,6 +63,7 @@ def main():
     shutil.rmtree(APP, ignore_errors=True)
     APP.mkdir(parents=True)
     shutil.copy(ROOT / 'tanks.py', APP / 'main.py')
+    shutil.copytree(ROOT / 'art', APP / 'art', dirs_exist_ok=True)
     # pygbag's page template and icon, kept here so that building needs no internet (pygbag names them by the md5 of their address)
     shutil.copytree(ROOT / 'tools' / 'pygbag_cache', APP / 'build' / 'web-cache')
     shutil.move(APP / 'build' / 'web-cache' / 'version.txt', APP / 'build' / 'version.txt')
