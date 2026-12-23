@@ -1280,7 +1280,7 @@ def crates_after(seconds):
 assert crates_after(5.9) == 0 and crates_after(0.2) == 2
 me.ammo = 0
 me.x, me.y = g.crates[0][:2]
-assert crates_after(0.05) == 1 and me.ammo == tanks.MAX_AMMO
+assert crates_after(0.05) == 1 and me.ammo in tanks.CRATE_AMMO
 me.x, me.y = tanks.tile_center(1, 1)
 g.crates[0][0], g.crates[0][1] = tanks.tile_center(20, 10)
 assert crates_after(7) == 1 and crates_after(1.1) == 0
@@ -1297,5 +1297,26 @@ g.pads["kb1"].pressed = {"start"}
 g.advance(1 / 10)
 assert g.paused, "Enter in a slow frame pauses once, not on and off again"
 g.paused = False
+me.ammo = 0
+me.x, me.y = g.crates[0][:2]
+crates_after(0.05)
+seen = set()
+for _ in range(60):
+    me.ammo, g.crates = 7, [[me.x, me.y, 5.0, 0.0]]
+    crates_after(0.05)
+    seen.add(me.ammo - 7)
+assert seen == set(tanks.CRATE_AMMO), "a crate adds 10 or 12 to what is left"
+me.ammo = 17
+g.pickups = [[me.x, me.y, 5.0]]
+g.update_pickups(1 / 60)
+assert me.ammo == 17 + tanks.AMMO_DROP
+g.crates = [[me.x, me.y, 5.0, 0.0]]
+crates_after(0.05)
+assert me.ammo == tanks.MAX_AMMO, "never above the maximum"
+for amount in (0, 8, 17, 24):
+    me.ammo = amount
+    g.draw()
+    if shots:
+        pygame.image.save(g.screen, os.path.join(shots, f"ammo{amount}.png"))
 print("crates and pace ok")
 print("OK")
