@@ -37,9 +37,9 @@ EDITION = "V2 - iPad/Mac Edition"
 
 W = 1280
 T = 40                      # tile size
-COLS = 32
+COLS = 33                   # the outermost tiles are walls of half the thickness, so the map starts half a tile outside
 HUD = 40                    # height of the top status bar
-ROW_CHOICES = (17, 19, 21)  # arena heights for 16:9, 16:10 and iPad-shaped windows; odd, because maps mirror around a middle row
+ROW_CHOICES = (17, 19, 21)  # arena heights in tiles for 16:9, 16:10 and iPad-shaped windows
 
 
 def best_rows(vw, vh):
@@ -61,8 +61,11 @@ def pick_rows():
     return best_rows(platform.window.innerWidth, platform.window.innerHeight) if WEB else ROW_CHOICES[0]
 
 
-ROWS = pick_rows()
-H = HUD + ROWS * T
+SHOWN = pick_rows()
+ROWS = SHOWN + 1             # two half walls more than whole tiles fit
+H = HUD + SHOWN * T
+GX, GY = -T // 2, HUD - T // 2      # where tile (0, 0) begins
+MIDDLE = HUD + SHOWN * T // 2
 OY = (H - 720) // 2         # menus are laid out for a height of 720 and sit this much lower in a taller arena
 FPS = 120
 MAX_STEP = 1 / 30           # seconds one update may cover
@@ -300,7 +303,7 @@ def blit_center(dst, surf, x, y):
 
 
 def tile_center(c, r):
-    return c * T + T / 2, HUD + r * T + T / 2
+    return GX + c * T + T / 2, GY + r * T + T / 2
 
 
 _glow_cache = {}
@@ -1258,17 +1261,19 @@ def make_brick_tile(cracked):
     return s.convert()
 
 
-def make_steel_tile():
-    s = pygame.Surface((T, T))
+def make_steel_tile(w=T, h=T):
+    s = pygame.Surface((w, h))
     s.fill((70, 74, 82))
-    pygame.draw.rect(s, (135, 140, 150), (2, 2, T - 4, T - 4))
-    pygame.draw.line(s, (195, 200, 210), (2, 2), (T - 3, 2), 2)
-    pygame.draw.line(s, (195, 200, 210), (2, 2), (2, T - 3), 2)
-    pygame.draw.line(s, (90, 94, 102), (2, T - 3), (T - 3, T - 3), 2)
-    pygame.draw.line(s, (90, 94, 102), (T - 3, 2), (T - 3, T - 3), 2)
-    pygame.draw.rect(s, (120, 125, 135), (10, 10, T - 20, T - 20))
-    for x, y in ((7, 7), (T - 8, 7), (7, T - 8), (T - 8, T - 8)):
-        pygame.draw.circle(s, (80, 84, 92), (x, y), 2)
+    pygame.draw.rect(s, (135, 140, 150), (2, 2, w - 4, h - 4))
+    pygame.draw.line(s, (195, 200, 210), (2, 2), (w - 3, 2), 2)
+    pygame.draw.line(s, (195, 200, 210), (2, 2), (2, h - 3), 2)
+    pygame.draw.line(s, (90, 94, 102), (2, h - 3), (w - 3, h - 3), 2)
+    pygame.draw.line(s, (90, 94, 102), (w - 3, 2), (w - 3, h - 3), 2)
+    if w == h == T:
+        pygame.draw.rect(s, (120, 125, 135), (10, 10, T - 20, T - 20))
+    for x in (7, w - 8) if w == T else (w // 2,):
+        for y in (7, h - 8) if h == T else (h // 2,):
+            pygame.draw.circle(s, (80, 84, 92), (x, y), 2)
     return s.convert()
 
 
@@ -1446,6 +1451,8 @@ class Arena:
     def __init__(self):
         self.brick_tiles = [make_brick_tile(True), make_brick_tile(False)]
         self.steel_tile = make_steel_tile()
+        self.thin_steel = {(side, end): make_steel_tile(T // 2 if side else T, T // 2 if end else T)
+                           for side in (False, True) for end in (False, True)}
         self.bush_tiles = [make_bush_tile(i) for i in range(3)]
         self.bush_cover = None      # (layer, cells): see cover_bushes
         self.cover_tiles = [faded(b, BUSH_COVER) for b in self.bush_tiles]
@@ -1468,19 +1475,19 @@ class Arena:
 
     def generate(self):
         self.bush_cover = None
-        hc, hr = COLS // 2, ROWS // 2
+        hc, hr = (COLS + 1) // 2, (ROWS + 1) // 2      # a quarter of the map, with the middle column or row if there is one
         for _ in range(500):
             g = [[EMPTY] * COLS for _ in range(ROWS)]
 
             def fill(c0, r0, w, h, v):
                 for r in range(r0, r0 + h):
                     for c in range(c0, c0 + w):
-                        if 1 <= c < hc and 1 <= r <= hr:
+                        if 1 <= c < hc and 1 <= r < hr:
                             g[r][c] = v
 
-            for _ in range(random.randint(7, 11) + (ROWS - 17) // 2):   # as crowded in a taller arena
+            for _ in range(random.randint(7, 11) + (SHOWN - 17) // 2):   # as crowded in a taller arena
                 kind = random.choices(['brick', 'steel', 'water', 'bush', 'lwall'], [5, 3, 1.2, 1.5, 2])[0]
-                c, r = random.randint(1, hc - 1), random.randint(1, hr)
+                c, r = random.randint(1, hc - 1), random.randint(1, hr - 1)
                 if kind == 'brick':
                     fill(c, r, random.randint(1, 3), random.randint(1, 3), BRICK)
                 elif kind == 'steel':
@@ -1494,7 +1501,7 @@ class Arena:
                     fill(c, r, 1, random.randint(2, 3), BRICK)
 
             # mirror the top-left quadrant into a 4-way symmetric arena
-            for r in range(hr + 1):
+            for r in range(hr):
                 for c in range(hc):
                     v = g[r][c]
                     g[r][COLS - 1 - c] = g[ROWS - 1 - r][c] = g[ROWS - 1 - r][COLS - 1 - c] = v
@@ -1505,7 +1512,7 @@ class Arena:
             for sc, sr in SPAWNS:
                 for r in range(sr - 1, sr + 2):
                     for c in range(sc - 1, sc + 2):
-                        g[r][c] = EMPTY
+                        g[r][c] = g[ROWS - 1 - r][c] = EMPTY       # the side spawns are just below the middle
 
             if self.connected(g):
                 break
@@ -1536,8 +1543,8 @@ class Arena:
             for c in range(0, COLS, 2):
                 k = random.uniform(-0.06, 0.06)
                 col = lerp_color(FLOOR, (0, 0, 0) if k < 0 else (255, 255, 255), abs(k))
-                s.fill(col, (c * T + 1, HUD + r * T + 1, 2 * T - 2, 2 * T - 2))
-                s.fill(lerp_color(col, (255, 255, 255), 0.06), (c * T + 1, HUD + r * T + 1, 2 * T - 2, 1))
+                s.fill(col, (GX + c * T + 1, GY + r * T + 1, 2 * T - 2, 2 * T - 2))
+                s.fill(lerp_color(col, (255, 255, 255), 0.06), (GX + c * T + 1, GY + r * T + 1, 2 * T - 2, 1))
         for _ in range(2500):
             x, y = random.randint(0, W), random.randint(HUD, H)
             sh = random.randint(-14, 8)
@@ -1560,12 +1567,12 @@ class Arena:
         is_water = lambda c, r: 0 <= c < COLS and 0 <= r < ROWS and g[r][c] == WATER
         for r in range(ROWS):
             for c in range(COLS):
-                x, y = c * T, HUD + r * T
+                x, y = GX + c * T, GY + r * T
                 if g[r][c] == WATER:
                     s.fill((70, 66, 52), (x - 3, y - 3, T + 6, T + 6))   # muddy shore
         for r in range(ROWS):
             for c in range(COLS):
-                x, y = c * T, HUD + r * T
+                x, y = GX + c * T, GY + r * T
                 v = g[r][c]
                 if v == WATER:
                     s.fill((28, 72, 140), (x, y, T, T))
@@ -1574,13 +1581,21 @@ class Arena:
                     if not is_water(c - 1, r):
                         s.fill((22, 58, 115), (x, y, 5, T))
                 elif v in (STEEL, BUSH):
+                    s.set_clip((0, HUD, W, H - HUD))
                     s.blit(self.shadow, (x + 6, y + 6))
+                    s.set_clip(None)
         for r in range(ROWS):
             for c in range(COLS):
                 if g[r][c] == STEEL:
-                    s.blit(self.steel_tile, (c * T, HUD + r * T))
+                    self.draw_steel(s, c, r)
         self.static = s.convert()
         self.ground = None
+
+    def draw_steel(self, dst, c, r):
+        """A steel block; at the edge of the map only its inner half, as a thin wall."""
+        side, end = c in (0, COLS - 1), r in (0, ROWS - 1)
+        pos = (max(0, GX + c * T), max(HUD, GY + r * T))
+        dst.blit(self.thin_steel[(side, end)] if side or end else self.steel_tile, pos)
 
     def decal(self, surf, x, y):
         """Permanently paint onto the floor (and the cached ground layer, so no rebuild is needed)."""
@@ -1595,7 +1610,7 @@ class Arena:
         self.decal(self.scorch[34 if big else 10], x, y)
 
     def tile(self, x, y):
-        c, r = int(x // T), int((y - HUD) // T)
+        c, r = int((x - GX) // T), int((y - GY) // T)
         if 0 <= c < COLS and 0 <= r < ROWS:
             return c, r, self.grid[r][c]
         return c, r, STEEL
@@ -1606,11 +1621,11 @@ class Arena:
 
     def collide_circle(self, x, y, rad):
         for _ in range(2):
-            for r in range(int((y - rad - HUD) // T), int((y + rad - HUD) // T) + 1):
-                for c in range(int((x - rad) // T), int((x + rad) // T) + 1):
+            for r in range(int((y - rad - GY) // T), int((y + rad - GY) // T) + 1):
+                for c in range(int((x - rad - GX) // T), int((x + rad - GX) // T) + 1):
                     if 0 <= c < COLS and 0 <= r < ROWS and self.grid[r][c] not in TANK_SOLID:
                         continue
-                    rx, ry = c * T, HUD + r * T
+                    rx, ry = GX + c * T, GY + r * T
                     dx, dy = x - clamp(x, rx, rx + T), y - clamp(y, ry, ry + T)
                     d2 = dx * dx + dy * dy
                     if d2 >= rad * rad:
@@ -1644,11 +1659,11 @@ class Arena:
         for r in rows:
             for c in cols:
                 if g[r][c] == BRICK and g[r][c + 1] != STEEL and g[r + 1][c] != STEEL:
-                    gr.blit(self.shadow, (c * T + 6, HUD + r * T + 6))
+                    gr.blit(self.shadow, (GX + c * T + 6, GY + r * T + 6))
         for r in rows:
             for c in cols:
                 if g[r][c] == BRICK:
-                    gr.blit(self.brick_tiles[self.brick_hp[(c, r)] - 1], (c * T, HUD + r * T))
+                    gr.blit(self.brick_tiles[self.brick_hp[(c, r)] - 1], (GX + c * T, GY + r * T))
         gr.blit(self.vignette, (0, HUD))
         if not self.sway:   # after the vignette, like bushes drawn each frame
             self.draw_bushes(gr, 0, None)
@@ -1658,7 +1673,7 @@ class Arena:
     def brick_changed(self, c, r):
         """Repaint one tile and its shadow. A whole rebuild freezes a browser for a few frames on every brick hit."""
         if self.ground:
-            self.build_ground(pygame.Rect(c * T, HUD + r * T, T + 6, T + 6),   # shadows fall 6 px right and down
+            self.build_ground(pygame.Rect(GX + c * T, GY + r * T, T + 6, T + 6),   # shadows fall 6 px right and down
                               (range(max(0, c - 1), min(COLS, c + 2)), range(max(0, r - 1), min(ROWS, r + 2))))
 
     def draw_ground(self, dst, now):
@@ -1669,7 +1684,7 @@ class Arena:
         for r in range(ROWS):
             for c in range(COLS):
                 if g[r][c] == WATER:
-                    x, y = c * T, HUD + r * T
+                    x, y = GX + c * T, GY + r * T
                     ph = now * 2.2 + (c + r) * 0.9
                     for k in range(2):
                         yy = y + 13 + k * 15 + math.sin(ph + k * 1.7) * 3
@@ -1679,7 +1694,7 @@ class Arena:
                         pygame.draw.circle(dst, (200, 230, 255), (x + 12 + (c * 7) % 16, y + 10 + (r * 5) % 18), 2)
 
     def bush_cells(self, near, reach):
-        return {(int(x // T) + dc, int((y - HUD) // T) + dr) for x, y in near
+        return {(int((x - GX) // T) + dc, int((y - GY) // T) + dr) for x, y in near
                 for dc in range(-1 - int(reach // T), 2 + int(reach // T))
                 for dr in range(-1 - int(reach // T), 2 + int(reach // T))}
 
@@ -1690,7 +1705,7 @@ class Arena:
             for c in range(COLS):
                 if self.grid[r][c] == BUSH and (cells is None or (c, r) in cells):
                     sway = math.sin(now * 1.6 + c * 0.8 + r * 0.5) * 1.2 if self.sway else 0
-                    dst.blit((tiles or self.bush_tiles)[(c * 7 + r * 13) % 3], (c * T - 6 + sway, HUD + r * T - 6))
+                    dst.blit((tiles or self.bush_tiles)[(c * 7 + r * 13) % 3], (GX + c * T - 6 + sway, GY + r * T - 6))
 
     def cover_bushes(self, dst, now, near):
         """Bushes over whatever is at the points in `near`, see-through. Solid bushes are already below, so the bushes
@@ -1708,7 +1723,7 @@ class Arena:
             self.bush_cover = (faded(layer, BUSH_COVER), leafy)
         layer, leafy = self.bush_cover
         for c, r in self.bush_cells(near, 30) & leafy:
-            area = pygame.Rect(c * T, HUD + r * T, T, T)
+            area = pygame.Rect(GX + c * T, GY + r * T, T, T)
             dst.blit(layer, area, area)
 
 
@@ -2625,7 +2640,7 @@ class Game:
         if self.state == 'lobby':
             return pygame.Rect(W - 262, 52 + OY, 222, 48)
         if self.paused:
-            return pygame.Rect(W // 2 - 140, HUD + ROWS * T // 2 + 90, 280, 56)
+            return pygame.Rect(W // 2 - 140, MIDDLE + 90, 280, 56)
         return None
 
     def full_state(self):
@@ -2728,7 +2743,7 @@ class Game:
         random.shuffle(corners)
         random.shuffle(sides)
         spawns = corners + sides
-        cx, cy = W / 2, HUD + ROWS * T / 2
+        cx, cy = W / 2, MIDDLE
         if self.mode in SOLO_MODES and self.solo_player not in self.players:
             self.solo_player = self.pick_solo()
         tankers = [p for p in self.players if not (self.mode in SOLO_MODES and p is self.solo_player)]
@@ -2738,7 +2753,7 @@ class Game:
             p.tank = self.make_tank(p)
         if self.mode in SOLO_MODES:
             self.solo_player.tank = None
-        self.cursor = [W / 2, HUD + ROWS * T / 2]   # builder mode
+        self.cursor = [W / 2, MIDDLE]   # builder mode
         self.place_cd = 0.0
         self.built = {}   # (col, row) -> seconds left for each brick the builder laid
         if self.mode in HORDE_MODES:
@@ -3262,8 +3277,8 @@ class Game:
                     hit[id(obj)] = obj
             for obj in hit.values():
                 self.damage_target(obj, owner, x, y, BLAST_DAMAGE)
-        for r in range(int((y - radius - HUD) // T), int((y + radius - HUD) // T) + 1):
-            for c in range(int((x - radius) // T), int((x + radius) // T) + 1):
+        for r in range(int((y - radius - GY) // T), int((y + radius - GY) // T) + 1):
+            for c in range(int((x - radius - GX) // T), int((x + radius - GX) // T) + 1):
                 if 0 <= c < COLS and 0 <= r < ROWS and self.arena.grid[r][c] == BRICK:
                     bx, by = tile_center(c, r)
                     if math.hypot(bx - x, by - y) < radius:
@@ -4017,7 +4032,7 @@ class Game:
         tanks = [p.tank for p in self.players if p.tank]
         x, y = self.spawn_spot(tanks) or (W / 2, HUD + T)
         b = self.santa = Boss('santa', x, y, SANTA_HP + SANTA_HP_PER_TANK * len(tanks))
-        b.angle = math.atan2(HUD + ROWS * T / 2 - y, W / 2 - x)
+        b.angle = math.atan2(MIDDLE - y, W / 2 - x)
         b.face = 1 if x < W / 2 else -1
         self.bosses.append(b)
         self.banner = ["BOŽIČEK PRIHAJA!" if self.wave == 1 else "BOŽIČEK SE VRAČA!", 2.5]
@@ -4125,7 +4140,7 @@ class Game:
                 self.sounds.play('empty')
 
     def cursor_tile(self):
-        return int(self.cursor[0] // T), int((self.cursor[1] - HUD) // T)
+        return int((self.cursor[0] - GX) // T), int((self.cursor[1] - GY) // T)
 
     def can_build(self, c, r):
         if not (0 < c < COLS - 1 and 0 < r < ROWS - 1) or self.arena.grid[r][c] != EMPTY:
@@ -4173,14 +4188,14 @@ class Game:
         for (c, r), life in self.built.items():   # how long each of the builder's bricks still stands
             if self.arena.grid[r][c] == BRICK:
                 k = life / BUILDER_BRICK_LIFE
-                w.fill((30, 20, 15), (c * T + 4, HUD + r * T + T - 7, T - 8, 4))
-                w.fill(lerp_color((230, 60, 40), (240, 200, 90), k), (c * T + 4, HUD + r * T + T - 7, int((T - 8) * k), 4))
+                w.fill((30, 20, 15), (GX + c * T + 4, GY + r * T + T - 7, T - 8, 4))
+                w.fill(lerp_color((230, 60, 40), (240, 200, 90), k), (GX + c * T + 4, GY + r * T + T - 7, int((T - 8) * k), 4))
         c, r = self.cursor_tile()
         ok = self.can_build(c, r)
         col = self.solo_player.color if ok else (230, 50, 45)
         if self.place_cd > 0:   # still on cooldown: grey, with the wait shown as a shrinking arc
             col = (120, 120, 128) if ok else col
-        rect = pygame.Rect(c * T, HUD + r * T, T, T)
+        rect = pygame.Rect(GX + c * T, GY + r * T, T, T)
         pygame.draw.rect(w, col, rect, 3, border_radius=4)
         if not ok:
             pygame.draw.line(w, col, rect.topleft, rect.bottomright, 3)
@@ -5107,7 +5122,7 @@ class Game:
         self.screen.blit(self.render(self.font_hud, f"x{p.kills}", (230, 230, 230)), (x0 + 166, 11))
 
     def draw_overlay(self):
-        cy = HUD + ROWS * T // 2
+        cy = MIDDLE
         if self.mode in HORDE_MODES and self.state in ('countdown', 'play'):
             if self.mode == 'santa':
                 if self.wave:
