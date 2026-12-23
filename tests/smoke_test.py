@@ -1106,6 +1106,48 @@ for value, want in ((12, 12), (99, 15), (0, 3), ("5", 3), (None, 3)):
     other.read({"version": 1, "math_every": value})
     assert other.math_every == want
 st.math_every = 3
+
+
+class FakePage:
+    """What tools/web_display.js offers for full screen."""
+    state, area, toggles = "off", None, 0
+
+    def tankFullscreenState(self):
+        return self.state
+
+    def tankFullscreenArea(self, area):
+        self.area = area
+
+    def tankFullscreenToggle(self):
+        self.toggles += 1
+
+
+g.quiz = None
+g.to_lobby()
+assert g.full_button() is None and "fullscreen" not in tanks.SettingsMenu(g).items, "only where a page offers it"
+g.page_full = page = FakePage()
+g.draw()
+g.tell_full_button()
+x, y, w, h = (float(v) for v in page.area.split(","))
+assert g.full_button().collidepoint((x + w / 2) * tanks.W, (y + h / 2) * tanks.H)
+assert not g.full_button().colliderect(g.menu_button())
+for label in ("Zapri celozaslonsko", "Celozaslonsko"):
+    assert g.font_hud.size(label)[0] < g.full_button().w - 8 and g.font_small.size(label)[0] < 340, label
+g.menu = tanks.SettingsMenu(g)
+rects = list(g.menu.items.values())
+assert all(not a.colliderect(b) for i, a in enumerate(rects) for b in rects[i + 1:]), "no overlapping controls"
+click("fullscreen")
+assert page.toggles == 0 and g.menu.focus == "fullscreen", "the page answers clicks itself"
+g.menu.key(pygame.K_RETURN)
+assert page.toggles == 1
+page.state = "on"
+g.draw()
+g.menu = None
+g.start_match()
+g.tell_full_button()
+assert page.area == "", "no hidden button during a match"
+g.to_lobby()
+g.page_full = None
 print("settings ok")
 
 # ---- auto-aim: nearest enemy, clear shots first, bushes hide, the player's own aiming wins

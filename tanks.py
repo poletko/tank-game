@@ -2261,6 +2261,8 @@ class SettingsMenu:
             self.items[name] = pygame.Rect(800, y + OY, 440, 58)
         self.items['reset'] = pygame.Rect(40, 610 + OY, 355, 68)
         self.items['back'] = pygame.Rect(800, 610 + OY, 440, 68)
+        if game.full_state():
+            self.items['fullscreen'] = pygame.Rect(410, 610 + OY, 355, 68)
         self.focus = 'back'
 
     # ---- input
@@ -2331,6 +2333,8 @@ class SettingsMenu:
             st.save()
             self.msg = ("Privzete tipke so obnovljene.", (150, 230, 140))
             self.g.sounds.play('join')
+        elif name == 'fullscreen':
+            self.g.page_full.tankFullscreenToggle()     # by keyboard; the page itself answers clicks and touches
         elif name == 'back':
             self.done = True
 
@@ -2390,7 +2394,7 @@ class SettingsMenu:
                 self.capture = None
                 self.drag = name
                 self.set_every(self.every_at(e.pos[0]))
-            elif name:
+            elif name and name != 'fullscreen':
                 self.activate(name)
             else:
                 self.capture = None
@@ -2426,7 +2430,7 @@ class SettingsMenu:
 
     def draw(self):
         g, st = self.g, self.st
-        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.music, st.mute, st.math, st.math_every,
+        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.music, st.mute, st.math, st.math_every, g.full_state(),
                  st.auto_aim)
         if self.cache is None or self.cache[0] != state:   # text is slow to draw in browsers, so only on a change
             bg = pygame.Surface((W, H)).convert()
@@ -2481,8 +2485,9 @@ class SettingsMenu:
         x = track.x + track.w * (st.math_every - low) // (high - low)
         pygame.draw.rect(bg, (110, 200, 110) if st.math else (110, 112, 120), (track.x, track.y, x - track.x, track.h), border_radius=6)
         pygame.draw.circle(bg, (235, 235, 240) if st.math else (150, 152, 160), (x, r.centery), 16)
-        for name, label in (('reset', "Privzete tipke"), ('back', "Nazaj")):
-            g.text(label, g.font_small, (240, 240, 240), self.items[name].center, bg, shadow=False)
+        for name, label in (('reset', "Privzete tipke"), ('back', "Nazaj"), ('fullscreen', g.full_label())):
+            if name in self.items:
+                g.text(label, g.font_small, (240, 240, 240), self.items[name].center, bg, shadow=False)
         if self.capture:
             g.text("Pritisni novo tipko   •   ESC prekliče", g.font_small, self.GOLD, (410, 572 + OY), bg, shadow=False)
         elif self.msg[0]:
@@ -2498,6 +2503,8 @@ class Game:
         self.cursor_shown = False
         self.typed_digit = False
         self.page_pointer = web_page('tankPointerTake')
+        self.page_full = web_page('tankFullscreenArea')
+        self.full_area = ''
         flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
         self.screen = pygame.display.set_mode((W, H), flags)
         pygame.display.set_caption(f"Tank Arena {EDITION}")
@@ -2632,7 +2639,36 @@ class Game:
             return pygame.Rect(W // 2 - 140, HUD + ROWS * T // 2 + 90, 280, 56)
         return None
 
+    def full_state(self):
+        """'on' or 'off' where the page can fill the whole screen, else ''."""
+        return str(self.page_full.tankFullscreenState()) if self.page_full else ''
+
+    def full_label(self):
+        return "Zapri celozaslonsko" if self.full_state() == 'on' else "Celozaslonsko"
+
+    def full_button(self):
+        """Where the full-screen button is right now, or None."""
+        if self.menu:
+            return self.menu.items.get('fullscreen')
+        if self.state == 'lobby' and not self.quiz and self.full_state():
+            return pygame.Rect(40, 52 + OY, 222, 48)
+        return None
+
+    def tell_full_button(self):
+        """Browsers allow full screen only straight from a click or touch, so the page has to know where the button is."""
+        if self.page_full:
+            r = self.full_button()
+            area = f"{r.x / W:.5f},{r.y / H:.5f},{r.w / W:.5f},{r.h / H:.5f}" if r else ''
+            if area != self.full_area:
+                self.full_area = area
+                self.page_full.tankFullscreenArea(area)
+
     def draw_menu_button(self, dst):
+        r = self.full_button()
+        if r:
+            pygame.draw.rect(dst, (40, 44, 54), r, border_radius=10)
+            pygame.draw.rect(dst, (240, 220, 120), r, 2, border_radius=10)
+            self.text(self.full_label(), self.font_hud, (240, 240, 240), r.center, dst, shadow=False)
         r = self.menu_button()
         if r:
             pygame.draw.rect(dst, (40, 44, 54), r, border_radius=10)
@@ -5306,7 +5342,8 @@ class Game:
         joined = {p.idx: p for p in self.players}
         n_pads = sum(1 for p in self.pads.values() if p.kind in ('ctrl', 'joy'))
         labels = tuple((i, self.pads[p.pad_id].label if p.pad_id in self.pads else "?") for i, p in sorted(joined.items()))
-        key = (self.mode, labels, n_pads, tuple(self.settings.keys.values()), tuple(self.settings.keys2.values()))
+        key = (self.mode, labels, n_pads, tuple(self.settings.keys.values()), tuple(self.settings.keys2.values()),
+               self.full_state())
         if self.lobby_cache is None or self.lobby_cache[0] != key:
             self.lobby_cache = (key, self.render_lobby(key, joined, n_pads, x0, by, bw, bh, gap))
         self.screen.blit(self.lobby_cache[1], (0, 0))
@@ -5380,7 +5417,7 @@ class Game:
                 'santa': f"Premagan Božiček se vrne s {SANTA_HELPERS} škrati več",
                 'builder': f"Vsak val ima {BUILDER_WAVE_GROWTH} zombija več, zidovi ne smejo blizu tankov"}[self.mode]
         quit_hint = "" if WEB else "   •   ESC izhod"
-        self.text(f"{goal}   •   B izstop   •   F11 celozaslonsko{quit_hint}",
+        self.text(f"{goal}   •   B izstop{'' if WEB else '   •   F11 celozaslonsko'}{quit_hint}",
                   self.font_hud, (150, 150, 155), (W // 2, 660 + OY), shadow=False)
         self.draw_menu_button(bg)
         self.screen = screen
@@ -5582,6 +5619,7 @@ class Game:
                 pad.poll(keys)
             self.update(dt, bool(self.menu) and any(keys))
             self.show_cursor()
+            self.tell_full_button()
             self.sounds.music(*self.wanted_music())
             self.draw()
             pygame.display.flip()

@@ -217,11 +217,18 @@
                 return;
             } catch (e) { /* the next one */ }
         }
+        if (ticket === fetching && playing === now) giveUp(now);
+    }
+    function giveUp(now) {      // none of these files plays: use the others, or the built-in tune
+        now.list.length = 0;
+        stop();
+        update();
     }
     let broken = 0;
     player.addEventListener('ended', () => { broken = 0; if (playing && playing.file && blobUrl) playFile(playing); });
     player.addEventListener('error', () => {
-        if (playing && playing.file && player.src === blobUrl && ++broken < playing.list.length) playFile(playing);
+        if (!playing || !playing.file || player.src !== blobUrl) return;
+        if (++broken < playing.list.length) playFile(playing); else giveUp(playing);
     });
 
     // ---- what plays now
