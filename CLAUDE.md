@@ -168,7 +168,7 @@ Always run the smoke test after changes. For visual changes, also look at the sc
   **alpha blits are 10-20x slower** (a full-screen alpha blit is ~60 ms, a full-screen `fill` ~4 ms). So: no
   full-screen alpha layers (`dim()` uses a `BLEND_RGB_MULT` fill), no full-screen fill under a world that covers
   the screen, static screens are cached as opaque surfaces (`lobby_cache`), sprites are pre-rotated
-  (`Player.rotated`), and without sway, bushes are baked into `arena.ground` and redrawn only near moving things.
+  (`Player.rotated`), and without sway, bushes are baked into `arena.ground`; `cover_bushes` puts a see-through copy (`BUSH_COVER`) over moving things.
   Frame draw time in headless Chrome: versus ~7 ms, co-op ~10 ms, race ~12 ms. Keep it under ~12 ms.
 - To test locally: `pip install pygbag`, copy `tanks.py` to `somedir/main.py`, run `python -m pygbag somedir`
   and open http://localhost:8000. Python output goes to the page's built-in terminal, not the JS console.
