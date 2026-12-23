@@ -13,7 +13,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / 'web' / 'tankarena'
-TITLE = "Tank Arena V3 - iPad/Mac Edition"
+TITLE = "Tank Arena V3 - auto-aim"
 BUILD = "v3.0"      # shown by ?info=1, so it is clear which build a device is running
 
 # pygbag's runtime looks for its packages on localhost:8000 when the page is opened as "localhost", which ends in a black

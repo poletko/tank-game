@@ -33,7 +33,7 @@ except Exception:  # very old pygame / missing SDL2 GameController support
 
 WEB = sys.platform == 'emscripten'   # running in a browser via pygbag
 
-EDITION = "V3 - iPad/Mac Edition"
+EDITION = "V3 - auto-aim"
 
 W = 1280
 T = 40                      # tile size
