@@ -60,12 +60,16 @@ for i in range(6000):
             pad.aim = tanks.math.atan2(f.y - me.y, f.x - me.x)
         pad.held = {"fire"} | ({"fire2"} if random.random() < 0.6 else set())   # also exercises the specials
         pad.pressed = {"fire2"} if random.random() < 0.05 else set()
-    had_crate = g.crate
+    had_crate = g.crates[:]
     alive_before = sum(1 for p in g.players if p.tank and p.tank.alive)
     g.update(1 / 60)
     g.draw()
     frames += 1
-    crates += bool(g.crate and not had_crate)
+    if g.crates and not had_crate:
+        crates += 1
+        assert len(g.crates) == 2, "crates come in twos"
+        (x1, y1, *_), (x2, y2, *_) = g.crates
+        assert tanks.math.hypot(x1 - x2, y1 - y2) > 3 * tanks.T and all(g.arena.tile(c[0], c[1])[2] == tanks.EMPTY for c in g.crates)
     if g.state == "play":
         kills += max(0, alive_before - sum(1 for p in g.players if p.tank and p.tank.alive))
     if shots and i == 400:
@@ -1140,4 +1144,48 @@ assert page.area == "", "no hidden button during a match"
 g.to_lobby()
 g.page_full = None
 print("settings ok")
+
+# ---- two crates: taking one leaves the other, and the next two come 6 s after both are gone
+g.menu = g.quiz = None
+g.pads = {"kb1": tanks.Pad("kb1", "kb1")}
+g.players = [tanks.Player(0, "kb1")]
+g.mode = "versus"
+g.to_lobby()
+g.quiz_clock = -1e9
+g.start_match()
+g.state = "play"
+me = g.players[0].tank
+for r in range(1, tanks.ROWS - 1):
+    for c in range(1, tanks.COLS - 1):
+        g.arena.grid[r][c] = tanks.EMPTY
+me.x, me.y = tanks.tile_center(1, 1)
+
+
+def crates_after(seconds):
+    for _ in range(round(seconds * 60)):
+        g.update_crates(1 / 60)
+    return len(g.crates)
+
+
+assert crates_after(5.9) == 0 and crates_after(0.2) == 2
+me.ammo = 0
+me.x, me.y = g.crates[0][:2]
+assert crates_after(0.05) == 1 and me.ammo == tanks.MAX_AMMO
+me.x, me.y = tanks.tile_center(1, 1)
+g.crates[0][0], g.crates[0][1] = tanks.tile_center(20, 10)
+assert crates_after(7) == 1 and crates_after(1.1) == 0
+assert crates_after(5.7) == 0 and crates_after(0.4) == 2
+
+# ---- slow frames: the same time passes, and one key press stays one
+for frame_time in (1 / 120, 1 / 30, 1 / 12):
+    g.now, g.state, g.timer = 0.0, "play", 0.0
+    for _ in range(round(1 / frame_time)):
+        g.advance(frame_time)
+    assert abs(g.now - 1.0) < 0.01, frame_time
+g.paused = False
+g.pads["kb1"].pressed = {"start"}
+g.advance(1 / 10)
+assert g.paused, "Enter in a slow frame pauses once, not on and off again"
+g.paused = False
+print("crates and pace ok")
 print("OK")

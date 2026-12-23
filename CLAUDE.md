@@ -46,7 +46,7 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 8. **`Game`:**
    - **State machine:** `lobby → countdown → play → roundover → (new round | matchover → lobby)`,
      plus a `paused` flag.
-   - **Update:** `update_tanks`, `update_bullets`, `update_crate` and `update_effects` each own their own concern.
+   - **Update:** `update_tanks`, `update_bullets`, `update_crates` and `update_effects` each own their own concern.
    - **Effects lists:** `particles` (list-based: `[x, y, vx, vy, life, max_life, kind, size, (color)]`, where
      kind is `fire`, `smoke`, `spark` or `debris`), `rings`, `flashes`, `texts`, `wrecks`.
    - **Drawing:** `draw_world` (shaken by `self.shake`), then `draw_hud`, then `draw_overlay`; the lobby uses `draw_lobby`.
@@ -192,6 +192,8 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 - With the page's sound player, `main()` never opens pygame's mixer; opening and closing it caused a popup on the iPad.
 - Full screen in a browser: the game draws the button (`full_button`) and tells the page its place; `web_display.js` answers the
   click or touch itself, since browsers refuse a request that comes later. Hidden in a home-screen app, which is full screen.
+- Slow frames: `advance()` splits a long frame into several `update()` calls, so the game never runs in slow motion; key presses
+  count in the first one only. Never do anything slow in a `keydown` listener without checking `e.repeat`.
 
 ## Conventions
 - Keep it a single file with no dependencies beyond pygame and no external assets.

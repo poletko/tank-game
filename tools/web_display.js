@@ -179,12 +179,14 @@
         box.style.cssText = 'position:fixed;left:0;bottom:0;z-index:1000000;padding:4px 8px;pointer-events:none;'
             + 'font:13px monospace;color:#fff;background:rgba(0,0,0,.75)';
         document.body.append(box);
-        let frames = 0, since = performance.now();
+        let frames = 0, since = performance.now(), last = since, worst = 0;
         const tick = now => {
             frames++;
+            worst = Math.max(worst, now - last);
+            last = now;
             if (now - since >= 1000) {
-                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   key ${lastKey || 'none yet'}`;
-                frames = 0;
+                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps (longest ${Math.round(worst)} ms)   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   key ${lastKey || 'none yet'}`;
+                frames = worst = 0;
                 since = now;
             }
             requestAnimationFrame(tick);

@@ -33,7 +33,7 @@
         if (c.state !== 'running') c.resume().catch(() => {});
     }
     for (const name of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
-        window.addEventListener(name, wake, true);
+        window.addEventListener(name, e => { if (!e.repeat) wake(); }, true);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx) wake(); });
 
     window.tankSoundLoad = (name, rate, data) => {

@@ -65,6 +65,8 @@ ROWS = pick_rows()
 H = HUD + ROWS * T
 OY = (H - 720) // 2         # menus are laid out for a height of 720 and sit this much lower in a taller arena
 FPS = 120
+MAX_STEP = 1 / 30           # seconds one update may cover
+MAX_FRAME = 0.15            # longer pauses, such as a hidden browser tab, don't count as playing time
 SOUND_FADE = 0.015          # seconds; sounds that stop abruptly click
 
 EMPTY, BRICK, STEEL, WATER, BUSH = range(5)
@@ -86,6 +88,8 @@ TANK_HP = 3
 BRICK_HP = 2
 WIN_SCORE = 5
 MAX_AMMO = 10
+CRATE_COUNT = 2             # ammo crates that appear together
+CRATE_APART = 8 * T         # and at least this far from each other, if there is room
 CRATE_LIFE = 8.0
 CRATE_RESPAWN = 6.0
 CRATE_R = 15
@@ -2486,7 +2490,7 @@ class Game:
         self.flashes = []    # [x, y, t, max_t, radius] additive light bursts
         self.texts = []      # [text, x, y, t, color] floating labels
         self.wrecks = []     # [x, y, burn_time] burning hulks emitting smoke
-        self.crate = None    # [x, y, life, age]
+        self.crates = []     # [x, y, life, age] each
         self.crate_timer = CRATE_RESPAWN
         self.mode = 'versus'
         self.ghouls = []
@@ -2647,7 +2651,7 @@ class Game:
         self.boss_pending = None
         self.santa = None
         self.rider = None
-        self.crate = None
+        self.crates = []
         self.crate_timer = CRATE_RESPAWN
         self.packet = None
         self.packet_timer = 2.0
@@ -2831,7 +2835,7 @@ class Game:
         if self.mode == 'race':
             pass   # update_race handles the finish
         elif self.state == 'play' and self.mode in HORDE_MODES:
-            self.update_crate(dt)
+            self.update_crates(dt)
             if self.mode == 'santa':
                 self.update_santa_round(dt)
                 self.update_santa(dt)
@@ -2862,7 +2866,7 @@ class Game:
                         self.taunt = self.make_taunt_screen(boss)
                         self.sounds.play('boss')
         elif self.state == 'play':
-            self.update_crate(dt)
+            self.update_crates(dt)
             alive = [p for p in self.players if p.tank and p.tank.alive]
             limit = 1 if len(self.players) > 1 else 0
             if len(alive) <= limit and self.ending is None:
@@ -3076,43 +3080,44 @@ class Game:
         self.sounds.play('shot')
         self.rumble(t.player, 0.0, 0.3, 60)
 
-    def update_crate(self, dt):
-        if self.crate is None:
+    def update_crates(self, dt):
+        if not self.crates:
             self.crate_timer -= dt
             if self.crate_timer <= 0:
-                spot = self.free_spot()
-                if spot:
-                    x, y = spot
-                    self.crate = [x, y, CRATE_LIFE, 0.0]
-                    self.rings.append([x, y, 0.0, 0.4])
+                for _ in range(CRATE_COUNT):
+                    spot = self.free_spot(apart=self.crates)
+                    if spot:
+                        self.crates.append([spot[0], spot[1], CRATE_LIFE, 0.0])
+                        self.rings.append([spot[0], spot[1], 0.0, 0.4])
+                if self.crates:
                     self.sounds.play('crate')
             return
-        c = self.crate
-        c[2] -= dt
-        c[3] += dt
-        for t in (p.tank for p in self.players if p.tank and p.tank.alive):
-            if math.hypot(t.x - c[0], t.y - c[1]) < TANK_R + CRATE_R:
+        tanks = [p.tank for p in self.players if p.tank and p.tank.alive]
+        for c in self.crates[:]:
+            c[2] -= dt
+            c[3] += dt
+            t = next((t for t in tanks if math.hypot(t.x - c[0], t.y - c[1]) < TANK_R + CRATE_R), None)
+            if t:
                 t.ammo = MAX_AMMO
                 self.sounds.play('pickup')
                 self.rumble(t.player, 0.2, 0.6, 150)
                 self.texts.append(["POLNO STRELIVA", c[0], c[1] - 20, 0.0, (255, 220, 100)])
                 self.sparks(c[0], c[1], (255, 220, 120), 18)
                 self.flashes.append([c[0], c[1], 0.0, 0.3, 60])
-                self.crate = None
-                break
-        else:
-            if c[2] <= 0:
+                self.crates.remove(c)
+            elif c[2] <= 0:
                 for _ in range(6):
                     self.particles.append([c[0], c[1], random.uniform(-25, 25), random.uniform(-25, 25), 0.7, 0.7, 'smoke', 6])
-                self.crate = None
-        if self.crate is None:
+                self.crates.remove(c)
+        if not self.crates:     # the next ones come together, once these are gone
             self.crate_timer = CRATE_RESPAWN
 
-    def free_spot(self, away=3 * T):
+    def free_spot(self, away=3 * T, apart=()):
         tanks = [p.tank for p in self.players if p.tank and p.tank.alive]
         spots = [tile_center(c, r) for r in range(ROWS) for c in range(COLS) if self.arena.grid[r][c] == EMPTY]
         far = [s for s in spots if all(math.hypot(s[0] - t.x, s[1] - t.y) > away for t in tanks)]
-        return random.choice(far or spots) if spots else None
+        wide = [s for s in far if all(math.hypot(s[0] - c[0], s[1] - c[1]) > CRATE_APART for c in apart)]
+        return random.choice(wide or far or spots) if spots else None
 
     # ---- special weapons
 
@@ -4096,7 +4101,7 @@ class Game:
         if any(math.hypot(x - p.tank.x, y - p.tank.y) < BUILDER_MIN_DIST for p in self.players if p.tank and p.tank.alive):
             return False
         things = [(gh.x, gh.y) for gh in self.ghouls] + [(pk[0], pk[1]) for pk in self.pickups]
-        things += [self.crate[:2]] if self.crate else []
+        things += [c[:2] for c in self.crates]
         things += [self.packet[:2]] if self.packet else []
         return not any(abs(px - x) < T * 0.8 and abs(py - y) < T * 0.8 for px, py in things)
 
@@ -4652,8 +4657,8 @@ class Game:
             if rad >= 4:
                 add_glow(dst, (150, 70, 15), x, y, int(rad / 2) * 2)
 
-    def draw_crate(self, w):
-        x, y, life, age = self.crate
+    def draw_crate(self, w, crate):
+        x, y, life, age = crate
         if life < 2 and int(life * 8) % 2 == 0:
             return
         pop = min(1.0, age / 0.25)
@@ -4931,8 +4936,8 @@ class Game:
 
     def draw_arena_world(self, w):
         self.arena.draw_ground(w, self.now)
-        if self.crate:
-            self.draw_crate(w)
+        for c in self.crates:
+            self.draw_crate(w, c)
         tanks = [p.tank for p in self.players if p.tank and p.tank.alive]
         for pk in self.pickups:
             if pk[2] > 2 or int(pk[2] * 8) % 2:
@@ -4981,8 +4986,7 @@ class Game:
             near = [(t.x, t.y) for t in tanks] + [(g.x, g.y) for g in self.ghouls] + [(b.x, b.y) for b in self.bullets]
             near += [(b.x, b.y) for b in self.bosses] + [p for b in self.bosses for p in b.segs] + [(s.x, s.y) for s in self.boss_shots]
             near += [(p[0], p[1]) for p in self.pickups] + [(m.x, m.y) for m in self.missiles]
-            if self.crate:
-                near.append(self.crate[:2])
+            near += [(c[0], c[1]) for c in self.crates]
             if self.packet:
                 near.append(self.packet[:2])
         self.arena.draw_bushes(w, self.now, near)
@@ -5479,12 +5483,21 @@ class Game:
             self.cursor_shown = want
             pygame.mouse.set_visible(want)
 
+    def advance(self, dt, keys_down=False):
+        """Move the game on by dt in steps small enough for the physics: a slow frame looks choppy, but time doesn't slow down."""
+        steps = max(1, math.ceil(dt / MAX_STEP - 1e-6))
+        for i in range(steps):
+            if i:
+                for pad in self.pads.values():
+                    pad.pressed = set()     # a key press counts once
+            self.update(dt / steps, keys_down)
+
     async def run(self):
         added = {pygame.JOYDEVICEADDED, getattr(pygame, 'CONTROLLERDEVICEADDED', -1)}
         removed = {pygame.JOYDEVICEREMOVED, getattr(pygame, 'CONTROLLERDEVICEREMOVED', -1)}
         while True:
             # in a browser the frame rate comes from the display refresh; ticking with a limit would wait a second frame
-            dt = min(self.clock.tick(0 if WEB else FPS) / 1000.0, 1 / 30)
+            dt = min(self.clock.tick(0 if WEB else FPS) / 1000.0, MAX_FRAME)
             self.typed_digit = False
             for e in pygame.event.get():
                 if e.type == pygame.QUIT:
@@ -5525,7 +5538,7 @@ class Game:
             keys = pygame.key.get_pressed()
             for pad in list(self.pads.values()):
                 pad.poll(keys)
-            self.update(dt, bool(self.menu) and any(keys))
+            self.advance(dt, bool(self.menu) and any(keys))
             self.show_cursor()
             self.tell_full_button()
             self.draw()
