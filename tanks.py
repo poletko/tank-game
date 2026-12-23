@@ -87,7 +87,9 @@ MAX_BULLETS = 4
 TANK_HP = 3
 BRICK_HP = 2
 WIN_SCORE = 5
-MAX_AMMO = 10
+START_AMMO = 12
+CRATE_AMMO = (10, 12)       # a crate adds one of these
+MAX_AMMO = 24
 BUSH_COVER = 0.5            # how much of a tank a bush hides, 0 to 1
 CRATE_COUNT = 2             # ammo crates that appear together
 CRATE_APART = 8 * T         # and at least this far from each other, if there is room
@@ -1990,7 +1992,7 @@ class Tank:
         self.tread_phase = 0.0
         self.recoil = 0.0
         self.smoke = 0.0
-        self.ammo = MAX_AMMO
+        self.ammo = START_AMMO
         self.max_hp = TANK_HP
         self.invuln = 0.0
         self.special = None        # 'rocket' / 'mortar' / 'tesla'
@@ -3128,10 +3130,11 @@ class Game:
             c[3] += dt
             t = next((t for t in tanks if math.hypot(t.x - c[0], t.y - c[1]) < TANK_R + CRATE_R), None)
             if t:
-                t.ammo = MAX_AMMO
+                gain = min(random.choice(CRATE_AMMO), MAX_AMMO - t.ammo)
+                t.ammo += gain
                 self.sounds.play('pickup')
                 self.rumble(t.player, 0.2, 0.6, 150)
-                self.texts.append(["POLNO STRELIVA", c[0], c[1] - 20, 0.0, (255, 220, 100)])
+                self.texts.append([f"+{gain} GRANAT" if gain else "POLNO", c[0], c[1] - 20, 0.0, (255, 220, 100)])
                 self.sparks(c[0], c[1], (255, 220, 120), 18)
                 self.flashes.append([c[0], c[1], 0.0, 0.3, 60])
                 self.crates.remove(c)
@@ -3528,7 +3531,7 @@ class Game:
                 p.tank = self.make_tank(p)
                 p.tank.invuln = 2.0
                 self.rings.append([p.tank.x, p.tank.y, 0.0, 0.4])
-            p.tank.ammo = MAX_AMMO
+            p.tank.ammo = max(p.tank.ammo, START_AMMO)
 
     def spawn_spot(self, tanks):
         """A reachable empty tile, preferably at the edge and far from every tank."""
@@ -4010,7 +4013,7 @@ class Game:
                 p.tank = self.make_tank(p)
                 p.tank.invuln = 2.0
                 self.rings.append([p.tank.x, p.tank.y, 0.0, 0.4])
-            p.tank.ammo = MAX_AMMO
+            p.tank.ammo = max(p.tank.ammo, START_AMMO)
         tanks = [p.tank for p in self.players if p.tank]
         x, y = self.spawn_spot(tanks) or (W / 2, HUD + T)
         b = self.santa = Boss('santa', x, y, SANTA_HP + SANTA_HP_PER_TANK * len(tanks))
@@ -5069,9 +5072,9 @@ class Game:
                         col = (230, 70, 60) if i < hp else (70, 70, 75)
                         self.screen.fill(col, (x0 + 62 + i * 14, 6, 11, 10))
                 empty_flash = t and t.alive and ammo == 0 and int(self.now * 4) % 2
-                for i in range(MAX_AMMO):
+                for i in range(MAX_AMMO):      # two rows, the upper one is the first to fill
                     col = (230, 185, 70) if i < ammo else ((150, 50, 45) if empty_flash else (60, 60, 65))
-                    self.screen.fill(col, (x0 + 62 + i * 6, 21, 4, 12))
+                    self.screen.fill(col, (x0 + 62 + i % 12 * 5, 20 + i // 12 * 7, 3, 6))
                 if self.mode in HORDE_MODES:
                     self.screen.blit(self.render(self.font_hud, f"x{p.kills}", (230, 230, 230)), (x0 + 140, 11))
                 if self.mode == 'race':
@@ -5317,8 +5320,8 @@ class Game:
         self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 122 + OY))
         self.text(EDITION, self.font_hud, (200, 200, 205), (W // 2, 170 + OY))
         self.text("Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200 + OY))
-        ammo = "na dirki neomejeno" if self.mode == 'race' else "poberi zaboje s strelivom za polnjenje"
-        self.text(f"{MAX_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236 + OY))
+        ammo = "na dirki neomejeno" if self.mode == 'race' else f"vsak zaboj doda {CRATE_AMMO[0]} ali {CRATE_AMMO[1]}, največ {MAX_AMMO}"
+        self.text(f"{START_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236 + OY))
         labels = dict(key[1])
         for i in range(MAX_PLAYERS):
             x = x0 + i * (bw + gap)
