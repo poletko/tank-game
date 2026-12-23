@@ -1035,5 +1035,31 @@ assert g.quiz is None, "no math break when it is switched off"
 st.math = True
 frame()
 assert g.quiz is not None
+g.quiz = None
+g.quiz_clock = 0.0
+for pid, key in (("kb1", pygame.K_x), ("kb1", pygame.K_m), ("kb2", pygame.K_DELETE)):   # leaving a match by keyboard
+    if key == pygame.K_m:
+        st.bind("leave", key)
+        g.apply_keys()
+    for mode in ("versus", "coop", "race"):
+        g.to_lobby()
+        g.mode = mode
+        g.start_match()
+        g.state = "play"
+        frame()
+        frame([key])
+        assert g.paused and g.state == "play", "the first press pauses"
+        frame([key])
+        assert g.state == "play", "holding the key is one press"
+        frame()
+        frame([key])
+        assert g.state == "lobby" and not g.paused, "the second press goes to the menu"
+        frame()
+        g.start_match()
+        g.state = "matchover"
+        frame([key])
+        assert g.state == "lobby"
+        frame()
+assert len(g.players) == 2, "leaving a match must not also leave the lobby"
 print("settings ok")
 print("OK")

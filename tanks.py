@@ -2697,6 +2697,11 @@ class Game:
             return
 
         self.claim_orphans()
+        # a keyboard's leave key; B on a gamepad is too easy to hit in a match to mean the same there
+        leave = any('back' in pad.pressed for pad in self.pads.values() if pad.kind.startswith('kb') and self.player_for_pad(pad.pid))
+        if leave and self.state in ('matchover', 'coopover'):
+            self.to_lobby()
+            return
         if self.state in ('countdown', 'play', 'roundover'):
             pressed = set().union(*(pad.pressed for pad in self.pads.values() if self.player_for_pad(pad.pid)))
             if 'start' in pressed:   # once, however many players press it: both keyboard players share Enter
@@ -2704,6 +2709,8 @@ class Game:
             elif self.paused and ('back' in pressed or 'b' in pressed):
                 self.to_lobby()
                 return
+            elif leave:   # pause first and say how to go on, so a slip of the finger doesn't end the match
+                self.paused = True
         if self.paused:
             return
         if self.state in ('countdown', 'play'):
@@ -5058,7 +5065,13 @@ class Game:
         if self.paused:
             self.dim(150)
             self.text("PAVZA", self.font_big, (255, 255, 255), (W // 2, cy - 30))
-            self.text("START nadaljuj   •   BACK / B nazaj v meni", self.font_small, (220, 220, 220), (W // 2, cy + 50))
+            kinds = {p.pad_id for p in self.players}
+            hints = [f"{key_name(KB_MAPS[k]['start'])} nadaljuj   •   {key_name(KB_MAPS[k]['leave'])} izstop v glavni meni"
+                     for k in ('kb1', 'kb2') if k in kinds][:1]
+            if kinds - {'kb1', 'kb2'}:
+                hints.append("START nadaljuj   •   BACK / B izstop v glavni meni")
+            for i, hint in enumerate(hints):
+                self.text(hint, self.font_small, (220, 220, 220), (W // 2, cy + 64 - 28 * (len(hints) - 1 - i)))
             self.draw_menu_button(self.screen)
 
     def wrap(self, s, font, width):
