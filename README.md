@@ -98,7 +98,7 @@ The fifth mode in the lobby (NAGAJIVEC, "the troublemaker"), for 2 or more playe
 - Every tank destroyed counts for the troublemaker. The match ends when every tank is gone.
 
 ## Math break
-After every 3 minutes of play, a math break appears at the next pause in the action: the end of a round or race, the gap between co-op waves, or the lobby. It never pops up mid-fight. The questions match the 2nd grade in Slovenia and are in Slovenian: adding and subtracting within 30 (also with a missing number, like 14 - ? = 6, or three numbers), and short word problems of the same difficulty (sweets, marbles, money, ages, pages of a book, "I'm thinking of a number").
+After every 3 minutes of play (3 to 15 in the settings, where it can also be switched off), a math break appears at the next pause in the action: the end of a round or race, the gap between co-op waves, or the lobby. It never pops up mid-fight. The questions match the 2nd grade in Slovenia and are in Slovenian: adding and subtracting within 30 (also with a missing number, like 14 - ? = 6, or three numbers), and short word problems of the same difficulty (sweets, marbles, money, ages, pages of a book, "I'm thinking of a number").
 - Every player gets their own card with their own questions and answers 3 of them. The answer goes into two digit boxes: stick or D-pad **up/down** changes the selected digit, **left/right** moves between digits, and **A** or **START** submits. Keyboard players can also type the digits, use Backspace, and press Enter (typed digits go to the first keyboard player who hasn't finished).
 - After 3 wrong tries the solution is shown and a new question is asked. The game stays frozen until every player has answered; a player whose controller is disconnected is skipped.
 

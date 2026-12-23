@@ -1070,6 +1070,42 @@ for pid, key in (("kb1", pygame.K_x), ("kb1", pygame.K_m), ("kb2", pygame.K_DELE
         assert g.state == "lobby"
         frame()
 assert len(g.players) == 2, "leaving a match must not also leave the lobby"
+g.to_lobby()
+g.menu = tanks.SettingsMenu(g)
+track = g.menu.every_track()
+for x, minutes in ((track.x - 50, 3), (track.right + 50, 15), (track.centerx, 9)):     # the time between math breaks
+    g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(track.centerx, track.centery), button=1))
+    g.pointer(pygame.event.Event(pygame.MOUSEMOTION, pos=(x, track.centery), buttons=(1, 0, 0)))
+    g.pointer(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=(x, track.centery), button=1))
+    assert abs(st.math_every - minutes) <= (minutes == 9), (st.math_every, minutes)
+click("math")
+assert not st.math
+g.menu.focus = "math_every"
+before = st.math_every
+g.menu.key(pygame.K_RIGHT)
+assert st.math and st.math_every == before + 1, "choosing a time switches the tasks on"
+for minutes in (3, 7):
+    g.menu.focus = "math_every"
+    for _ in range(abs(st.math_every - minutes)):
+        g.menu.key(pygame.K_LEFT if st.math_every > minutes else pygame.K_RIGHT)
+    assert st.math_every == minutes
+    click("back")
+    frame()
+    g.start_match()
+    for clock, asked in ((minutes * 60 - 1, False), (minutes * 60 + 1, True)):
+        g.state, g.timer, g.quiz_clock = "roundover", 1.0, clock
+        frame()
+        assert (g.quiz is not None) == asked, (minutes, clock)
+    g.quiz = None
+    g.quiz_clock = 0.0
+    g.to_lobby()
+    g.menu = tanks.SettingsMenu(g)
+g.menu = None
+for value, want in ((12, 12), (99, 15), (0, 3), ("5", 3), (None, 3)):
+    other = tanks.Settings()
+    other.read({"version": 1, "math_every": value})
+    assert other.math_every == want
+st.math_every = 3
 print("settings ok")
 
 # ---- auto-aim: nearest enemy, clear shots first, bushes hide, the player's own aiming wins
