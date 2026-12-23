@@ -26,6 +26,7 @@ if tanks.sdl_ctrl:
 random.seed(1)
 
 g = tanks.Game(False)
+g.settings.auto_aim = False   # tests aim by hand; auto-aim is tested on its own at the end
 g.quiz_clock = -1e9   # keep the math break out of the gameplay runs; it's tested at the end
 fake = [f"fake{i}" for i in range(tanks.MAX_PLAYERS)]
 for pid in fake:
@@ -960,7 +961,9 @@ assert g.menu and g.menu.capture is None, "ESC only cancels the capture"
 saved = {"version": 1, "keys": dict(st.keys), "volume": 35, "mute": True, "math": False}
 other = tanks.Settings()
 other.read(saved)
-assert (other.keys, other.volume, other.mute, other.math) == (st.keys, 35, True, False)
+assert (other.keys, other.volume, other.mute, other.math, other.music, other.auto_aim) == (st.keys, 35, True, False, 60, True)
+other.read(dict(saved, music=15, auto_aim=False))
+assert (other.music, other.auto_aim) == (15, False)
 for junk in (None, [], {"version": 2, "volume": 5}, {"version": 1, "volume": "x", "keys": {"up": "w", "down": -4}},
              {"version": 1, "keys": {"up": pygame.K_s}}, {"version": 1, "keys": {"up": pygame.K_UP}},
              {"version": 1, "keys2": {"start": pygame.K_p}}):
@@ -995,13 +998,19 @@ assert st.keys["start"] == pygame.K_RETURN, "Enter can't be handed to another ac
 click("reset")
 assert tanks.KB_MAPS["kb1"] == tanks.Settings.DEFAULT_KEYS and tanks.KB_MAPS["kb2"] == tanks.Settings.DEFAULT_KEYS2
 r = g.menu.items["volume"]
-g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=r.center, button=1))
+g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=g.menu.track("volume").center, button=1))
 assert st.volume == 50
 g.pointer(pygame.event.Event(pygame.MOUSEMOTION, pos=(r.right + 90, r.y), buttons=(1, 0, 0)))
 g.pointer(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=r.center, button=1))
 assert st.volume == 100
+g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=g.menu.track("music").midleft, button=1))
+g.pointer(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=r.center, button=1))
+assert (st.volume, st.music) == (100, 0)
+click("auto_aim")
+assert st.auto_aim
+click("auto_aim")
 click("mute")
-assert st.loudness() == 0
+assert st.loudness() == st.music_loudness() == 0
 click("mute")
 reached = {g.menu.focus}
 for _ in range(400):                   # arrows alone reach everything
@@ -1062,4 +1071,79 @@ for pid, key in (("kb1", pygame.K_x), ("kb1", pygame.K_m), ("kb2", pygame.K_DELE
         frame()
 assert len(g.players) == 2, "leaving a match must not also leave the lobby"
 print("settings ok")
+
+# ---- auto-aim: nearest enemy, clear shots first, bushes hide, the player's own aiming wins
+g.menu = None
+g.pads = {k: tanks.Pad(k, "kb1") for k in ("kb1", "kb2", "x3")}
+g.players = [tanks.Player(i, k) for i, k in enumerate(("kb1", "kb2", "x3"))]
+g.mode = "versus"
+g.settings.auto_aim = True
+g.start_match()
+g.state = "play"
+me, a, b = (p.tank for p in g.players)
+for r in range(1, tanks.ROWS - 1):
+    for c in range(1, tanks.COLS - 1):
+        g.arena.grid[r][c] = tanks.EMPTY
+me.x, me.y = tanks.tile_center(5, 8)
+a.x, a.y = tanks.tile_center(5, 13)
+b.x, b.y = tanks.tile_center(15, 8)
+
+
+def aim(seconds=1.0):
+    for _ in range(int(seconds * 60)):
+        g.turn_turret(me, g.pads["kb1"], 1 / 60, True)
+    return me.auto_target and me.auto_target[0]
+
+
+def off(x):
+    return abs(tanks.angle_diff(me.turret, tanks.math.atan2(x.y - me.y, x.x - me.x)))
+
+
+assert aim() is a and off(a) < 0.01, "the nearest enemy"
+for c in range(4, 7):
+    g.arena.grid[10][c] = tanks.BRICK
+assert aim() is b and off(b) < 0.01, "a clear shot beats a nearer enemy behind a wall"
+g.arena.grid[8][15] = tanks.BUSH
+assert aim() is a and off(a) < 0.01, "a far tank in a bush is not given away"
+b.x, b.y = tanks.tile_center(7, 8)
+g.arena.grid[8][7] = tanks.BUSH
+assert aim() is b, "but it is noticed close by"
+before = me.turret
+g.pads["kb1"].turret_rot = 1
+aim(0.5)
+assert me.turret > before + 0.5
+g.pads["kb1"].turret_rot = 0
+turned = me.turret
+aim(tanks.AUTO_AIM_MANUAL * 0.8)
+assert me.turret == turned, "auto-aim waits after the player aimed"
+assert aim(1.5) is b and off(b) < 0.01
+a.alive = b.alive = False
+me.angle = 1.0
+g.pads["kb1"].move = (1, 0)
+assert aim() is None and abs(me.turret - 1.0) < 0.01, "nobody left: the turret follows the tank"
+g.settings.auto_aim = False
+a.alive = True
+assert aim() is None and abs(me.turret - 1.0) < 0.01, "switched off"
+g.settings.auto_aim = True
+for mode in ("versus", "coop", "race", "santa", "builder"):   # whole rounds of nothing but driving and firing
+    g.mode = mode
+    g.to_lobby()
+    g.mode = mode
+    g.quiz_clock = -1e9
+    g.start_match()
+    aimed = 0
+    for i in range(2400):
+        for p in g.pads.values():
+            if i % 40 == 0:
+                p.move = (random.uniform(-1, 1), random.uniform(-1, 1))
+            p.aim, p.turret_rot, p.held, p.pressed = None, 0, {"fire"}, set()
+        g.update(1 / 60)
+        if i % 20 == 0:
+            g.draw()
+        aimed += any(p.tank and p.tank.auto_target for p in g.players)
+        if g.state == "lobby":
+            break
+    assert aimed > 100, (mode, aimed)
+    assert g.wanted_music()[0] in ("lobby", "battle", "race")
+print("auto-aim ok")
 print("OK")

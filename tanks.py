@@ -33,7 +33,7 @@ except Exception:  # very old pygame / missing SDL2 GameController support
 
 WEB = sys.platform == 'emscripten'   # running in a browser via pygbag
 
-EDITION = "V2 - iPad/Mac Edition"
+EDITION = "V3 - iPad/Mac Edition"
 
 W = 1280
 T = 40                      # tile size
@@ -80,6 +80,10 @@ BULLET_SPEED = 480
 BULLET_R = 4
 BULLET_LIFE = 4.0
 BULLET_BOUNCES = 1
+AUTO_AIM_MANUAL = 1.2       # seconds a player's own turret movement keeps auto-aim off
+AUTO_AIM_LOOK = 0.12        # seconds between looks for a better target
+AUTO_AIM_KEEP = 0.8         # another enemy must be this much nearer (as a ratio) before the turret changes its mind
+AUTO_AIM_BUSH = 2.5 * T     # versus: a tank in a bush is only noticed this close
 FIRE_COOLDOWN = 0.35
 MAX_BULLETS = 4
 TANK_HP = 3
@@ -468,6 +472,8 @@ class Sounds:
     def __init__(self):
         self.snd = {}
         self.web = web_page('tankSoundPlay')
+        self.tunes = web_page('tankMusic')
+        self.tune = None
         if self.web:
             self.freq, self.ch = 22050, 1
         else:
@@ -566,6 +572,16 @@ class Sounds:
         else:
             for s in self.snd.values():
                 s.set_volume(v)
+
+    def set_music_volume(self, v):
+        if self.tunes:
+            self.tunes.tankMusicVolume(v)
+
+    def music(self, name, level):
+        """Loop a tune of tools/web_music.js at `level` (0 to 1); only a browser has them."""
+        if self.tunes and (name, level) != self.tune:
+            self.tune = (name, level)
+            self.tunes.tankMusic(name, level)
 
 
 # ---------------------------------------------------------------- input
@@ -1959,6 +1975,9 @@ class Tank:
         self.max_hp = TANK_HP
         self.invuln = 0.0
         self.special = None        # 'rocket' / 'mortar' / 'tesla'
+        self.manual_aim = 0.0      # auto-aim waits this long
+        self.auto_look = 0.0
+        self.auto_target = None    # (object, x, y) auto-aim follows
         self.special_recharge = 0.0   # 0 = one shot, else seconds to recharge after use
         self.special_charge = 0.0     # seconds until ready
         self.mortar_aim = None     # target distance while the mortar button is held
@@ -2078,8 +2097,9 @@ class Bullet:
 
 # ---------------------------------------------------------------- settings
 
-SETTINGS_KEY = 'tankarena.v2.settings'   # browser storage is shared by every page on the same address, so be specific
-SETTINGS_FILE = os.path.join(os.path.expanduser('~'), '.tankarena_v2.json')
+OLD_SETTINGS_KEY = 'tankarena.v2.settings'   # V2 stays playable beside V3; its settings are taken over once
+SETTINGS_KEY = 'tankarena.v3.settings'   # browser storage is shared by every page on the same address, so be specific
+SETTINGS_FILE = os.path.join(os.path.expanduser('~'), '.tankarena_v3.json')
 P1_ACTIONS = (('up', "Gor"), ('down', "Dol"), ('left', "Levo"), ('right', "Desno"), ('start', "Začetek / pavza"),
               ('ccw', "Kupola levo"), ('cw', "Kupola desno"), ('fire', "Vstop + strel"), ('fire2', "Posebno orožje"),
               ('leave', "Izstop"))
@@ -2106,7 +2126,9 @@ class Settings:
     def __init__(self):
         self.keys = dict(self.DEFAULT_KEYS)      # player 1, set in the menu
         self.keys2 = dict(self.DEFAULT_KEYS2)    # player 2, who gets what player 1 gives up
-        self.volume = 100       # percent
+        self.volume = 100       # percent, sound effects
+        self.music = 60         # percent
+        self.auto_aim = True
         self.mute = False
         self.math = True
         self.saved = False      # only main() turns saving on, so tests never touch the player's settings
@@ -2118,7 +2140,8 @@ class Settings:
         try:
             if WEB:
                 import platform
-                raw = platform.window.localStorage.getItem(SETTINGS_KEY)
+                store = platform.window.localStorage
+                raw = store.getItem(SETTINGS_KEY) or store.getItem(OLD_SETTINGS_KEY)
             else:
                 with open(SETTINGS_FILE, encoding='utf-8') as f:
                     raw = f.read()
@@ -2131,9 +2154,10 @@ class Settings:
         """Take what makes sense from saved data; anything odd keeps its default."""
         if not isinstance(data, dict) or data.get('version') != 1:
             return
-        vol = data.get('volume')
-        if type(vol) is int:
-            self.volume = max(0, min(100, vol))
+        for name in ('volume', 'music'):
+            if type(data.get(name)) is int:
+                setattr(self, name, max(0, min(100, data[name])))
+        self.auto_aim = data.get('auto_aim') is not False
         self.mute = data.get('mute') is True
         self.math = data.get('math') is not False
         maps = []
@@ -2149,7 +2173,8 @@ class Settings:
         if not self.saved:
             return
         raw = json.dumps({'version': 1, 'keys': self.keys, 'keys2': self.keys2,
-                          'volume': self.volume, 'mute': self.mute, 'math': self.math})
+                          'volume': self.volume, 'music': self.music, 'mute': self.mute, 'math': self.math,
+                          'auto_aim': self.auto_aim})
         try:
             if WEB:
                 import platform
@@ -2162,6 +2187,9 @@ class Settings:
 
     def loudness(self):
         return 0.0 if self.mute else self.volume / 100
+
+    def music_loudness(self):
+        return 0.0 if self.mute else self.music / 100
 
     @staticmethod
     def usable(action, key):
@@ -2218,34 +2246,45 @@ class SettingsMenu:
         self.armed = False       # a key counts only after all keys were let go once
         self.wait = 0.0
         self.msg = ("", self.GOLD)
-        self.drag = False
+        self.drag = None         # the slider being dragged
         self.done = False
         self.cache = None
         self.items = {}          # name -> rect
         for i, (action, _) in enumerate(P1_ACTIONS):
             self.items[action] = pygame.Rect(40 + (i // 5) * 370, 150 + OY + (i % 5) * 80, 355, 68)
-        self.items['volume'] = pygame.Rect(800, 185 + OY, 440, 68)
-        self.items['mute'] = pygame.Rect(800, 275 + OY, 440, 68)
-        self.items['math'] = pygame.Rect(800, 425 + OY, 440, 68)
+        for name, y in (('volume', 140), ('music', 206), ('mute', 272), ('auto_aim', 392), ('math', 458)):
+            self.items[name] = pygame.Rect(800, y + OY, 440, 58)
         self.items['reset'] = pygame.Rect(40, 610 + OY, 355, 68)
         self.items['back'] = pygame.Rect(800, 610 + OY, 440, 68)
         self.focus = 'back'
 
     # ---- input
 
-    def set_volume(self, v):
+    SLIDERS = {'volume': "Učinki", 'music': "Glasba"}
+
+    def set_volume(self, name, v):
         v = int(clamp(v, 0, 100))
-        if v != self.st.volume or self.st.mute:
-            self.st.volume, self.st.mute = v, False
-            self.g.sounds.set_volume(self.st.loudness())
+        if v != getattr(self.st, name) or self.st.mute:
+            setattr(self.st, name, v)
+            self.st.mute = False
+            self.apply_volume()
 
-    def volume_at(self, x):
-        r = self.items['volume']
-        return round((x - r.x - 20) / (r.w - 40) * 20) * 5
+    def apply_volume(self):
+        self.g.sounds.set_volume(self.st.loudness())
+        self.g.sounds.set_music_volume(self.st.music_loudness())
 
-    def finish_volume(self):
+    def track(self, name):
+        r = self.items[name]
+        return pygame.Rect(r.x + 190, r.centery - 6, r.w - 220, 12)
+
+    def volume_at(self, name, x):
+        t = self.track(name)
+        return round((x - t.x) / t.w * 20) * 5
+
+    def finish_volume(self, name=None):
         self.st.save()
-        self.g.sounds.play('pickup')
+        if name != 'music':     # the music is its own sample
+            self.g.sounds.play('pickup')
 
     def activate(self, name):
         st = self.st
@@ -2255,8 +2294,12 @@ class SettingsMenu:
             self.capture, self.armed, self.wait = name, False, 0.0
         elif name == 'mute':
             st.mute = not st.mute
-            self.g.sounds.set_volume(st.loudness())
+            self.apply_volume()
             self.finish_volume()
+        elif name == 'auto_aim':
+            st.auto_aim = not st.auto_aim
+            st.save()
+            self.g.sounds.play('join')
         elif name == 'math':
             st.math = not st.math
             self.g.quiz_clock = 0.0
@@ -2296,9 +2339,9 @@ class SettingsMenu:
                 self.navigate(*step)
 
     def navigate(self, dx, dy):
-        if self.focus == 'volume' and dx:
-            self.set_volume(self.st.volume + 5 * dx)
-            self.finish_volume()
+        if self.focus in self.SLIDERS and dx:
+            self.set_volume(self.focus, getattr(self.st, self.focus) + 5 * dx)
+            self.finish_volume(self.focus)
             return
         cx, cy = self.items[self.focus].center
         best = None
@@ -2315,19 +2358,19 @@ class SettingsMenu:
             name = next((n for n, r in self.items.items() if r.collidepoint(e.pos)), None)
             if name:
                 self.focus = name
-            if name == 'volume':
+            if name in self.SLIDERS:
                 self.capture = None
-                self.drag = True
-                self.set_volume(self.volume_at(e.pos[0]))
+                self.drag = name
+                self.set_volume(name, self.volume_at(name, e.pos[0]))
             elif name:
                 self.activate(name)
             else:
                 self.capture = None
         elif e.type == pygame.MOUSEMOTION and self.drag:
-            self.set_volume(self.volume_at(e.pos[0]))
+            self.set_volume(self.drag, self.volume_at(self.drag, e.pos[0]))
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1 and self.drag:
-            self.drag = False
-            self.finish_volume()
+            name, self.drag = self.drag, None
+            self.finish_volume(name)
 
     def update(self, dt, keys_down):
         if self.capture and not self.armed:
@@ -2352,7 +2395,8 @@ class SettingsMenu:
 
     def draw(self):
         g, st = self.g, self.st
-        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.mute, st.math)
+        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.music, st.mute, st.math,
+                 st.auto_aim)
         if self.cache is None or self.cache[0] != state:   # text is slow to draw in browsers, so only on a change
             bg = pygame.Surface((W, H)).convert()
             self.render(bg)
@@ -2370,8 +2414,8 @@ class SettingsMenu:
 
         g.text("NASTAVITVE", g.font_med, self.GOLD, (W // 2, 50 + OY), bg)
         put("TIPKE ZA IGRALCA 1", g.font_small, self.GOLD, 40, 118 + OY)
-        put("ZVOK", g.font_small, self.GOLD, 800, 118 + OY)
-        put("MATEMATIČNI ODMOR", g.font_small, self.GOLD, 800, 388 + OY)
+        put("ZVOK", g.font_small, self.GOLD, 800, 112 + OY)
+        put("IGRA", g.font_small, self.GOLD, 800, 364 + OY)
         for name, r in self.items.items():
             on = name == self.focus
             waiting = name == self.capture
@@ -2384,15 +2428,16 @@ class SettingsMenu:
                 put("pritisni tipko", g.font_hud, self.GOLD, r.right - 16, r.centery, True)
             else:
                 put(key_name(st.keys[action]), g.font_hud, (150, 210, 255), r.right - 16, r.centery, True)
-        r = self.items['volume']
-        put(f"Glasnost  {st.volume} %", g.font_hud, (225, 225, 230), r.x, r.y - 16)
-        track = pygame.Rect(r.x + 20, r.centery - 6, r.w - 40, 12)
-        pygame.draw.rect(bg, (12, 13, 16), track, border_radius=6)
-        x = track.x + track.w * st.volume // 100
-        col = (110, 112, 120) if st.mute else (110, 200, 110)
-        pygame.draw.rect(bg, col, (track.x, track.y, x - track.x, track.h), border_radius=6)
-        pygame.draw.circle(bg, (235, 235, 240), (x, r.centery), 18)
-        for name, label, value in (('mute', "Izklopi ves zvok", st.mute), ('math', "Naloge vsake 3 minute igre", st.math)):
+        for name, label in self.SLIDERS.items():
+            r, track, v = self.items[name], self.track(name), getattr(st, name)
+            put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
+            put(f"{v} %", g.font_hud, (150, 210, 255), track.x - 26, r.centery, True)
+            pygame.draw.rect(bg, (12, 13, 16), track, border_radius=6)
+            x = track.x + track.w * v // 100
+            pygame.draw.rect(bg, (110, 112, 120) if st.mute else (110, 200, 110), (track.x, track.y, x - track.x, track.h), border_radius=6)
+            pygame.draw.circle(bg, (235, 235, 240), (x, r.centery), 16)
+        for name, label, value in (('mute', "Izklopi ves zvok", st.mute), ('auto_aim', "Samodejno merjenje", st.auto_aim),
+                                   ('math', "Naloge vsake 3 minute igre", st.math)):
             r = self.items[name]
             put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
             sw = pygame.Rect(r.right - 86, r.centery - 18, 70, 36)
@@ -2428,6 +2473,7 @@ class Game:
         self.font_tiny = pygame.font.Font(None, 22)
         self.sounds = Sounds()
         self.sounds.set_volume(self.settings.loudness())
+        self.sounds.set_music_volume(self.settings.music_loudness())
         self.arena = Arena()
         self.crate_sprite = make_crate_sprite()
         self.crate_shadow = pygame.Surface((30, 30), pygame.SRCALPHA)
@@ -2937,10 +2983,7 @@ class Game:
                 if t.tread > 6:
                     t.tread = 0
                     self.arena.tread_mark(t.x, t.y, t.angle)
-            if pad.aim is not None:
-                t.turret = approach_angle(t.turret, pad.aim, TURRET_SPEED * dt)
-            elif pad.turret_rot:
-                t.turret += pad.turret_rot * KB_TURRET_SPEED * dt
+            self.turn_turret(t, pad, dt, can_act)
             if can_act and 'fire' in pad.held and t.cooldown <= 0:
                 if t.ammo <= 0:
                     t.cooldown = FIRE_COOLDOWN
@@ -2970,6 +3013,50 @@ class Game:
                     b.y += dy / d * push
                     a.x, a.y = self.arena.collide_circle(a.x, a.y, TANK_R)
                     b.x, b.y = self.arena.collide_circle(b.x, b.y, TANK_R)
+
+    def turn_turret(self, t, pad, dt, can_act):
+        """The player's own aiming first; left alone for a moment, auto-aim takes over."""
+        t.manual_aim -= dt
+        if pad.aim is not None:
+            t.turret = approach_angle(t.turret, pad.aim, TURRET_SPEED * dt)
+            t.manual_aim = AUTO_AIM_MANUAL
+        elif pad.turret_rot:
+            t.turret += pad.turret_rot * KB_TURRET_SPEED * dt
+            t.manual_aim = AUTO_AIM_MANUAL
+        elif self.settings.auto_aim and can_act and t.manual_aim <= 0:
+            t.auto_look -= dt
+            if t.auto_look <= 0:
+                t.auto_look = AUTO_AIM_LOOK
+                t.auto_target = self.pick_target(t)
+            if t.auto_target:
+                _, x, y = t.auto_target
+                t.turret = approach_angle(t.turret, math.atan2(y - t.y, x - t.x), TURRET_SPEED * dt)
+            elif pad.move[0] or pad.move[1]:    # nobody around: look where the tank is going
+                t.turret = approach_angle(t.turret, t.angle, TURRET_SPEED * dt)
+
+    def pick_target(self, t):
+        """The nearest enemy with a clear shot, else the nearest one behind bricks, as (object, x, y); None if there is none."""
+        old = t.auto_target[0] if t.auto_target else None
+        near = {}
+        for x, y, _, o in self.targets(t):
+            d = math.hypot(x - t.x, y - t.y)
+            if self.mode == 'versus' and d > AUTO_AIM_BUSH and self.arena.tile(x, y)[2] == BUSH:
+                continue    # hiding must still work
+            if id(o) not in near or d < near[id(o)][0]:   # a snake counts with its nearest part
+                near[id(o)] = (d, o, x, y)
+        order = sorted(near.values(), key=lambda n: n[0] * (AUTO_AIM_KEEP if n[1] is old else 1))
+        if not order:
+            return None
+        if self.mode != 'race':
+            for n in order[:6]:     # the walk along the line of fire is the slow part
+                if self.clear_shot(t, n[2], n[3]):
+                    return n[1:]
+        return order[0][1:]
+
+    def clear_shot(self, t, x, y):
+        d = math.hypot(x - t.x, y - t.y)
+        steps = int(d / 12)
+        return not any(self.arena.bullet_hit(t.x + (x - t.x) * i / steps, t.y + (y - t.y) * i / steps) for i in range(1, steps))
 
     def fire(self, t):
         race = self.mode == 'race'
@@ -4266,10 +4353,8 @@ class Game:
                 self.rings.append([t.x, t.y, 0.0, 0.35])
                 self.sounds.play('join')
 
-            if pad and pad.aim is not None:
-                t.turret = approach_angle(t.turret, pad.aim, TURRET_SPEED * dt)
-            elif pad and pad.turret_rot:
-                t.turret += pad.turret_rot * KB_TURRET_SPEED * dt
+            if pad:
+                self.turn_turret(t, pad, dt, can_act and not t.finished)
             if can_act and not t.finished and pad and 'fire' in pad.held and t.cooldown <= 0:
                 if t.ammo <= 0:
                     t.cooldown = FIRE_COOLDOWN
@@ -5398,6 +5483,12 @@ class Game:
             if r and r.collidepoint(e.pos):
                 self.menu = SettingsMenu(self)
 
+    def wanted_music(self):
+        """(tune, level) for the moment: calm in menus and during the math break, softer while paused."""
+        if self.quiz or self.state in ('lobby', 'matchover', 'coopover'):
+            return 'lobby', 0.6 if self.quiz else 1.0
+        return 'race' if self.mode == 'race' else 'battle', 0.4 if self.paused and not self.menu else 1.0
+
     def show_cursor(self):
         """The mouse is only of use where there is something to click."""
         want = bool(self.menu or self.menu_button())
@@ -5453,6 +5544,7 @@ class Game:
                 pad.poll(keys)
             self.update(dt, bool(self.menu) and any(keys))
             self.show_cursor()
+            self.sounds.music(*self.wanted_music())
             self.draw()
             pygame.display.flip()
             await asyncio.sleep(0)  # the browser only gets to run (and show the frame) here

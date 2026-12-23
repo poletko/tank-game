@@ -150,7 +150,7 @@
         const tick = now => {
             frames++;
             if (now - since >= 1000) {
-                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   key ${lastKey || 'none yet'}`;
+                box.textContent = `${BUILD}   ${shown}   ${Math.round(frames * 1000 / (now - since))} fps   ${window.tankSoundInfo ? window.tankSoundInfo() : 'mixer sound'}   music ${window.tankMusicInfo ? window.tankMusicInfo() : 'none'}   key ${lastKey || 'none yet'}`;
                 frames = 0;
                 since = now;
             }

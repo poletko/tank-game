@@ -183,13 +183,17 @@ Always run the smoke test after changes. For visual changes, also look at the sc
   desktop). `H` and `ROWS` follow from it, and menus add `OY` to positions laid out for a height of 720. Run the smoke
   test with `--rows=17`, `--rows=19` and `--rows=21`. In a browser `?rows=19` forces a height.
 - `Settings` (both keyboard players' keys, volume, mute, math break) is the only owner of those values; it is saved as versioned JSON
-  in `localStorage['tankarena.v2.settings']`, or `~/.tankarena_v2.json` on the desktop. `apply_keys()` copies the keys into
+  in `localStorage['tankarena.v3.settings']`, or `~/.tankarena_v3.json` on the desktop. `apply_keys()` copies the keys into
   `KB_MAPS`. Player 1 may take any of Player 2's keys; Player 2 then gets the key Player 1 gave up. Only `main()` loads and saves, so tests use the defaults. Enter always starts and pauses.
 - `SettingsMenu` is drawn by the game: the runtime takes every key press on the page, so HTML fields get none. In a browser
   its clicks come from `tankPointerTake` in `web_display.js`; pygame's mouse positions are wrong when the canvas is scaled.
 - iPad keyboards: `web_display.js` completes arrow-key events that arrive without `code` or without a press (Logitech
   keyboard, up and down). `?info=1` shows the last key.
 - With the page's sound player, `main()` never opens pygame's mixer; opening and closing it caused a popup on the iPad.
+- V3 auto-aim: `turn_turret` (the player's own aiming wins for `AUTO_AIM_MANUAL` s) and `pick_target` (nearest enemy, clear
+  shots first; in versus, bushes hide). Switched in the settings for all tanks; the smoke test turns it off for its aimed runs.
+- V3 music: `tools/web_music.js` plays the files in `/music/` beside the game folder (names starting with lobby, battle or race
+  only there), else three built-in tunes. `Game.wanted_music` decides what fits the moment. The desktop version has no music.
 
 ## Conventions
 - Keep it a single file with no dependencies beyond pygame and no external assets.

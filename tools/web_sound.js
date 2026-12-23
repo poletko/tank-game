@@ -34,7 +34,11 @@
     }
     for (const name of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
         window.addEventListener(name, wake, true);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx) wake(); });
+    document.addEventListener('visibilitychange', () => {       // no music from a tab nobody sees
+        if (!ctx) return;
+        if (document.hidden) ctx.suspend().catch(() => {}); else wake();
+    });
+    window.tankAudio = context;             // for web_music.js
 
     window.tankSoundLoad = (name, rate, data) => {
         const raw = atob(data), n = raw.length >> 1;
