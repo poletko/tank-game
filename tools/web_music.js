@@ -178,7 +178,7 @@
     const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
     const player = new Audio();
     player.preload = 'auto';
-    let playerGain = null, unlocked = false, blobUrl = '', fetching = 0;
+    let playerGain = null, unlocked = false, tried = -1e9, blobUrl = '', fetching = 0;
 
     function unlock() {
         if (!playerGain) return;
@@ -188,7 +188,15 @@
         } else if (playing && playing.file && player.paused && !document.hidden) player.play().catch(() => {});
     }
     for (const name of ['pointerup', 'touchend', 'click', 'keydown'])
-        window.addEventListener(name, () => { connectPlayer(); unlock(); }, true);
+        window.addEventListener(name, e => {
+            const now = performance.now();
+            // a held fire key repeats 30 times a second, and each try is slow in Safari; touches must all count on an iPad
+            if (name === 'keydown' && (e.repeat || now - tried < 1000)) return;
+            if (unlocked && !(playing && playing.file && player.paused)) return;
+            tried = now;
+            connectPlayer();
+            unlock();
+        }, true);
 
     function connectPlayer() {
         if (playerGain) return;
