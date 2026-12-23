@@ -190,6 +190,8 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 - iPad keyboards: `web_display.js` completes arrow-key events that arrive without `code` or without a press (Logitech
   keyboard, up and down). `?info=1` shows the last key.
 - With the page's sound player, `main()` never opens pygame's mixer; opening and closing it caused a popup on the iPad.
+- Full screen in a browser: the game draws the button (`full_button`) and tells the page its place; `web_display.js` answers the
+  click or touch itself, since browsers refuse a request that comes later. Hidden in a home-screen app, which is full screen.
 
 ## Conventions
 - Keep it a single file with no dependencies beyond pygame and no external assets.

@@ -101,6 +101,38 @@
         return all;
     };
 
+    // Full screen. tanks.py draws the button and says where it is; the page reacts, because a browser allows full screen only
+    // straight from a click or touch. A game opened from the iPad's home screen fills the screen already.
+    const page = document.documentElement;
+    const goFull = page.requestFullscreen || page.webkitRequestFullscreen;
+    const leaveFull = document.exitFullscreen || document.webkitExitFullscreen;
+    const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const canFull = !!goFull && (document.fullscreenEnabled || document.webkitFullscreenEnabled) && !navigator.standalone
+        && !window.matchMedia('(display-mode: standalone)').matches;
+    let fullArea = null, fullAt = -1e9;
+
+    window.tankFullscreenState = () => canFull ? (isFull() ? 'on' : 'off') : '';
+    window.tankFullscreenArea = area => { fullArea = area ? area.split(',').map(Number) : null; };
+    window.tankFullscreenToggle = () => {
+        const now = performance.now();
+        if (!canFull || now - fullAt < 600) return;         // a touch can be followed by a click for the same tap
+        fullAt = now;
+        const answer = isFull() ? leaveFull.call(document) : goFull.call(page);
+        if (answer && answer.catch) answer.catch(() => {}); // refused: the game goes on in the window
+    };
+    const fullTap = (x, y) => {
+        if (!fullArea || !started) return;
+        const r = canvas.getBoundingClientRect(), [ax, ay, aw, ah] = fullArea;
+        const px = (x - r.left) / r.width, py = (y - r.top) / r.height;
+        if (px >= ax && px <= ax + aw && py >= ay && py <= ay + ah) window.tankFullscreenToggle();
+    };
+    window.addEventListener('click', e => fullTap(e.clientX, e.clientY), true);
+    window.addEventListener('touchend', e => {
+        if (e.changedTouches.length === 1) fullTap(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    }, true);
+    for (const name of ['fullscreenchange', 'webkitfullscreenchange'])
+        document.addEventListener(name, () => [0, 150, 500].forEach(ms => setTimeout(fit, ms)));
+
     // ---- when the game does not start, say why instead of leaving a black page
 
     const note = text => { if (problems.length < 6) problems.push(String(text).slice(0, 300)); };
