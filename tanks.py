@@ -34,7 +34,7 @@ except Exception:  # very old pygame / missing SDL2 GameController support
 
 WEB = sys.platform == 'emscripten'   # running in a browser via pygbag
 
-EDITION = "V4"
+EDITION = "V4.1"
 
 W = 1280
 T = 40                      # tile size
@@ -238,8 +238,6 @@ RIDER_RESPAWN = 3.0
 RIDER_R = 11
 SPECTATORS = 50
 TREES = 14
-GRASS = (62, 110, 52)
-ASPHALT = (66, 68, 74)
 ORDINALS = ('1.', '2.', '3.', '4.', '5.', '6.')
 
 # math break
@@ -456,21 +454,22 @@ def soft_tile(color, alpha, grow, blur):
     return Pic.of(pygame.transform.gaussian_blur(s, round(blur * Q))).convert_alpha(), pad
 
 
-def lit(pic):
-    """Light from above on an older, flat sprite, and a dark edge so that it stands out from the ground."""
-    s = pic.s
-    w, h = s.get_size()
-    shade = pygame.Surface((1, 3))
-    for y, v in enumerate((255, 225, 120)):
-        shade.set_at((0, y), (v, v, min(255, v + 12)))
-    out = pygame.Surface((w, h), pygame.SRCALPHA)
-    edge = pygame.mask.from_surface(s, 90).to_surface(setcolor=(12, 14, 18, 200), unsetcolor=(0, 0, 0, 0))
-    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        out.blit(edge, (dx, dy))
-    top = s.copy()
-    top.blit(pygame.transform.smoothscale(shade, (w, h)), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-    out.blit(top, (0, 0))
-    return Pic.of(out)
+def figure(name, w):
+    """A monster or another modelled figure (tools/make_monsters.py), w units wide plus the margin all of them have."""
+    w *= 1 + 3 / FIGURE_UNITS[name]
+    return transform.smoothscale(art(name + '.png'), (w, w)).convert_alpha()
+
+
+FIGURE_UNITS = {'mummy': 34, 'zombie': 34, 'vampire': 34, 'ghost': 34, 'elf': 28, 'candy': 28, 'frost': 28, 'giftelf': 28, 'gnome': 28,
+                'knight': 52, 'spider': 52, 'snake': 52, 'witch': 58, 'santa': 58, 'sword': 36, 'snake_part': 30, 'cat': 26,
+                'gift0': 20, 'gift1': 20, 'gift2': 20}      # what they were modelled in
+
+
+def hit_flash(pic):
+    """The same picture, lit up for a moment."""
+    out = pic.copy()
+    out.fill((135, 112, 84, 0), special_flags=pygame.BLEND_RGBA_ADD)
+    return out
 
 
 def clamp(v, lo, hi):
@@ -941,356 +940,50 @@ def make_tank_sprites(color):
         'body': body,
         'turret': turret,
         'shadow': Pic.of(pygame.transform.gaussian_blur(shadow.s, 2 * Q)),
-        'body_white': tinted(body, (255, 255, 255, 0), pygame.BLEND_RGBA_MAX),
-        'turret_white': tinted(turret, (255, 255, 255, 0), pygame.BLEND_RGBA_MAX),
+        'body_white': hit_flash(body),
+        'turret_white': hit_flash(turret),
         'wreck': tinted(body, (70, 62, 55, 255), pygame.BLEND_RGBA_MULT),
         'wreck_turret': tinted(turret, (70, 62, 55, 255), pygame.BLEND_RGBA_MULT),
     }
 
 
-def make_ghoul_sprites(kind, scale=1):
-    """Front-facing chibi monsters (and Santa's elves); returns {(state, facing): surface} for base/white/slow.
-    `scale` > 1 draws them that many times larger, for the game over portrait."""
-    S = SS if scale == 1 else 2 * scale
-    N = 28 if kind in ELF_KINDS else 34
-    s = Pic((N * S, N * S), pygame.SRCALPHA)
-
-    def C(x, y, r, col):
-        draw.circle(s, col, (x * S, y * S), r * S)
-
-    def E(x, y, w, h, col):
-        draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
-
-    def Rr(x, y, w, h, col, br=0):
-        draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=int(br * S))
-
-    def P(pts, col):
-        draw.polygon(s, col, [(x * S, y * S) for x, y in pts])
-
-    if kind == 'mummy':
-        band, dark = (222, 208, 165), (160, 145, 105)
-        Rr(2, 15, 9, 4, band, 2)
-        Rr(23, 15, 9, 4, band, 2)
-        E(8, 12, 18, 20, band)
-        C(17, 11, 8, band)
-        for y in (5, 9, 15, 20, 25, 29):
-            draw.line(s, dark, (9 * S, y * S), (25 * S, (y + 2) * S), S)
-        Rr(10, 9, 14, 4, (45, 32, 20), 2)
-        C(14, 11, 1.6, (255, 230, 80))
-        C(20, 11, 1.6, (255, 230, 80))
-    elif kind == 'zombie':
-        skin, shirt, dark = (125, 170, 95), (70, 85, 130), (40, 50, 80)
-        Rr(1, 17, 9, 4, skin, 2)
-        Rr(24, 14, 9, 4, skin, 2)
-        Rr(8, 15, 18, 16, shirt, 5)
-        P([(9, 31), (12, 26), (15, 31)], dark)
-        P([(19, 31), (23, 25), (25, 31)], dark)
-        Rr(15, 17, 2, 9, dark)
-        C(17, 11, 8, skin)
-        C(12, 6, 3, (60, 95, 45))
-        C(21, 5, 2.5, (60, 95, 45))
-        C(14, 10, 2.3, (240, 240, 215))
-        C(20, 11, 1.7, (240, 240, 215))
-        C(14, 10, 1, (20, 0, 0))
-        C(20, 11, 0.8, (20, 0, 0))
-        draw.line(s, (70, 30, 30), (13 * S, 15 * S), (21 * S, 14 * S), S)
-    elif kind == 'vampire':
-        cape, lining, skin = (30, 20, 40), (150, 20, 35), (225, 220, 235)
-        P([(17, 7), (32, 32), (2, 32)], cape)
-        P([(17, 15), (25, 32), (9, 32)], lining)
-        P([(7, 3), (12, 13), (5, 16)], lining)
-        P([(27, 3), (22, 13), (29, 16)], lining)
-        C(17, 11, 7, skin)
-        P([(10, 10), (11, 4), (17, 2), (23, 4), (24, 10), (17, 7)], (15, 10, 20))
-        C(14, 11, 1.6, (230, 20, 30))
-        C(20, 11, 1.6, (230, 20, 30))
-        P([(15, 15), (16, 15), (15.5, 17)], (255, 255, 255))
-        P([(18, 15), (19, 15), (18.5, 17)], (255, 255, 255))
-    elif kind in ELF_KINDS:
-        skin, cheek, eye = (248, 208, 175), (240, 140, 130), (35, 25, 25)
-
-        def legs(stocking, shoe):
-            Rr(9, 22, 4, 4, stocking, 1)
-            Rr(15, 22, 4, 4, stocking, 1)
-            E(7, 24.5, 6.5, 3, shoe)
-            E(14.5, 24.5, 6.5, 3, shoe)
-
-        def body(coat, arms=True):
-            if arms:
-                Rr(4.5, 15.5, 5, 3, coat, 1)
-                Rr(18.5, 15.5, 5, 3, coat, 1)
-                C(4.8, 17, 1.7, skin)
-                C(23.2, 17, 1.7, skin)
-            Rr(8, 14.5, 12, 9.5, coat, 4)
-
-        def face(ears=True, y=11):
-            if ears:
-                P([(9, y - 1), (3.5, y - 4), (9, y + 2)], skin)
-                P([(19, y - 1), (24.5, y - 4), (19, y + 2)], skin)
-            C(14, y, 5.3, skin)
-            C(10.8, y + 2, 1.1, cheek)
-            C(17.2, y + 2, 1.1, cheek)
-            C(12, y, 0.9, eye)
-            C(16, y, 0.9, eye)
-            Rr(12.5, y + 2.8, 3, 0.9, (160, 50, 50), 0.4)
-
-        if kind == 'elf':          # the classic: green, with a bell on his hat
-            legs((215, 45, 50), (40, 110, 50))
-            body((50, 160, 70))
-            Rr(8, 19, 12, 2, (45, 30, 20))
-            Rr(12.5, 18.6, 3, 2.8, (235, 195, 60))
-            face()
-            P([(8.5, 8), (19.5, 8), (23.5, 1.5)], (50, 160, 70))
-            Rr(8, 6.8, 12, 2.6, (245, 245, 245), 1)
-            C(23.5, 2, 1.6, (245, 205, 60))
-        elif kind == 'candy':      # red and white stripes, with a candy cane
-            legs((60, 140, 70), (35, 35, 40))
-            draw.lines(s, (250, 250, 250), False, [(x * S, y * S) for x, y in
-                              ((24, 25), (24, 12), (24.6, 10.5), (26, 10), (27.2, 10.7), (27.4, 12.5))], int(1.6 * S))
-            for y in (13.5, 17, 20.5, 24):
-                draw.line(s, (220, 40, 50), (23.2 * S, y * S), (24.8 * S, (y - 1) * S), int(0.8 * S))
-            body((215, 45, 55))
-            for x in (10, 13.5, 17):
-                draw.line(s, (250, 250, 250), (x * S, 15 * S), ((x + 1.5) * S, 23 * S), int(1.1 * S))
-            face()
-            P([(8.5, 8), (19.5, 8), (14, 0.5)], (215, 45, 55))
-            draw.line(s, (250, 250, 250), (10.5 * S, 5.5 * S), (17.5 * S, 5.5 * S), int(1.3 * S))
-            draw.line(s, (250, 250, 250), (12.3 * S, 3 * S), (15.7 * S, 3 * S), int(1.1 * S))
-            Rr(8, 6.8, 12, 2.6, (245, 245, 245), 1)
-        elif kind == 'frost':      # winter parka with a fur hood and a scarf
-            legs((60, 80, 140), (235, 240, 250))
-            body((125, 185, 235))
-            Rr(12.8, 15, 2.4, 9, (235, 240, 250))   # zip
-            C(14, 10.5, 8, (125, 185, 235))          # hood
-            C(14, 11, 6.6, (240, 244, 252))          # fur
-            face(ears=False)
-            Rr(8.5, 14.5, 11, 2.6, (215, 50, 60), 1)
-            Rr(16, 15.5, 2.6, 5.5, (215, 50, 60), 1)
-        elif kind == 'giftelf':    # carries a present in both hands
-            legs((215, 45, 50), (150, 95, 35))
-            body((240, 190, 55), arms=False)
-            face()
-            P([(8.5, 8), (19.5, 8), (5, 2)], (230, 110, 40))
-            Rr(8, 6.8, 12, 2.6, (245, 245, 245), 1)
-            C(5, 2.5, 1.6, (245, 245, 245))
-            Rr(8.5, 16, 11, 8.5, (60, 145, 225), 1)
-            Rr(13.2, 16, 1.6, 8.5, (230, 50, 60))
-            Rr(8.5, 19.4, 11, 1.6, (230, 50, 60))
-            C(12.3, 15.6, 1.6, (230, 50, 60))
-            C(15.7, 15.6, 1.6, (230, 50, 60))
-            C(8.3, 20.5, 1.7, skin)
-            C(19.7, 20.5, 1.7, skin)
-        else:                      # gnome: tall red hat and a long white beard
-            legs((60, 90, 170), (115, 75, 40))
-            body((60, 95, 175))
-            Rr(8, 20, 12, 2, (45, 30, 20))
-            C(14, 12, 4.8, skin)
-            C(12.2, 11.4, 0.8, eye)
-            C(15.8, 11.4, 0.8, eye)
-            P([(9.5, 13), (18.5, 13), (17, 19), (14, 22.5), (11, 19)], (240, 240, 240))
-            C(14, 13.2, 1.9, (240, 150, 135))
-            P([(7.5, 10), (20.5, 10), (14, 0)], (215, 45, 50))
-            Rr(7.5, 9, 13, 1.8, (175, 30, 40), 0.8)
-    else:
-        body = (235, 240, 255, 205)
-        C(6, 17, 3, body)
-        C(28, 15, 3, body)
-        C(17, 13, 10, body)
-        Rr(7, 13, 20, 13, body)
-        for x in (9, 14, 19, 24):
-            C(x + 0.5, 26, 2.8, body)
-        eye = (20, 20, 45, 235)
-        E(11.5, 9, 4, 6, eye)
-        E(18.5, 9, 4, 6, eye)
-        E(15, 16, 4, 5, eye)
-
-    base = lit(transform.smoothscale(s, (N * scale, N * scale))).convert_alpha()
-    white = base.copy()
-    white.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
-    slow = base.copy()
-    slow.fill((140, 185, 255, 255), special_flags=pygame.BLEND_RGBA_MULT)
+def facings(states):
+    """{(state, facing): picture} for pictures that look to the right."""
     out = {}
-    for name, img in (('base', base), ('white', white), ('slow', slow)):
+    for name, img in states.items():
         out[(name, 1)] = img
         out[(name, -1)] = transform.flip(img, True, False)
     return out
 
 
+def make_ghoul_sprites(kind, scale=1):
+    """Monsters and Santa's elves; returns {(state, facing): surface} for base/white/slow.
+    `scale` > 1 draws them that many times larger, for the game over portrait."""
+    base = figure(kind, (28 if kind in ELF_KINDS else 34) * scale)
+    slow = base.copy()
+    slow.fill((140, 185, 255, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    return facings({'base': base, 'white': hit_flash(base), 'slow': slow})
+
+
 def make_gift_sprite(col, ribbon, size):
-    """A wrapped present with a bow, `size` px square."""
-    u = SS * size / 20
-    g = Pic((round(20 * u), round(20 * u)), pygame.SRCALPHA)
-    dark = tuple(int(c * 0.72) for c in col)
-    light = tuple(min(255, int(c * 1.15) + 25) for c in col)
-    draw.rect(g, dark, (2 * u, 8 * u, 16 * u, 11 * u), border_radius=int(u))
-    draw.rect(g, col, (2 * u, 8 * u, 16 * u, 8 * u))
-    draw.rect(g, light, (1 * u, 5.5 * u, 18 * u, 4 * u), border_radius=int(u))
-    draw.rect(g, ribbon, (8.8 * u, 5.5 * u, 2.4 * u, 13.5 * u))
-    draw.rect(g, ribbon, (2 * u, 11.5 * u, 16 * u, 2.2 * u))
-    draw.ellipse(g, ribbon, (4.5 * u, 1.5 * u, 5.5 * u, 4.5 * u))
-    draw.ellipse(g, ribbon, (10 * u, 1.5 * u, 5.5 * u, 4.5 * u))
-    draw.circle(g, tuple(int(c * 0.8) for c in ribbon), (10 * u, 5 * u), 1.6 * u)
-    return transform.smoothscale(g, (size, size)).convert_alpha()
+    return figure(f'gift{GIFT_LOOKS.index((col, ribbon))}', size)
 
 
 def make_boss_sprites(kind, scale=1):
-    """Bosses, drawn like the ghouls but bigger: {(state, facing): surface}, plus extra parts per kind.
+    """Bosses: {(state, facing): surface}, plus extra parts per kind.
     `scale` > 1 draws them that many times larger, for the game over portrait."""
-    S = SS if scale == 1 else 2 * scale
-    N = 58 if kind in FLYING_BOSSES else 52
-    s = Pic((N * S, N * S), pygame.SRCALPHA)
-
-    def C(x, y, r, col):
-        draw.circle(s, col, (x * S, y * S), r * S)
-
-    def E(x, y, w, h, col):
-        draw.ellipse(s, col, (x * S, y * S, w * S, h * S))
-
-    def Rr(x, y, w, h, col, br=0):
-        draw.rect(s, col, (x * S, y * S, w * S, h * S), border_radius=br * S)
-
-    def P(pts, col):
-        draw.polygon(s, col, [(x * S, y * S) for x, y in pts])
-
-    def L(pts, col, w):
-        draw.lines(s, col, False, [(x * S, y * S) for x, y in pts], int(w * S))
-
-    extra = {}
+    base = figure(kind, (58 if kind in FLYING_BOSSES else 52) * scale)
+    out = facings({'base': base, 'white': hit_flash(base)})
     if kind == 'knight':
-        steel, dark, light = (120, 118, 140), (70, 68, 88), (175, 175, 195)
-        P([(14, 19), (38, 19), (43, 49), (9, 49)], (95, 20, 45))          # cape
-        Rr(17, 37, 7, 12, dark, 2)
-        Rr(28, 37, 7, 12, dark, 2)
-        Rr(13, 21, 26, 20, steel, 6)
-        Rr(15, 23, 22, 4, light, 2)
-        draw.line(s, (170, 110, 240), (26 * S, 28 * S), (26 * S, 38 * S), S)   # cursed rune
-        draw.line(s, (170, 110, 240), (22 * S, 32 * S), (30 * S, 32 * S), S)
-        Rr(7, 23, 7, 14, dark, 3)
-        Rr(38, 23, 7, 14, dark, 3)
-        P([(17, 9), (9, 0), (20, 6)], (225, 215, 190))                   # horns
-        P([(35, 9), (43, 0), (32, 6)], (225, 215, 190))
-        C(26, 14, 10.5, steel)
-        C(23, 10, 4, light)
-        Rr(17, 12, 18, 4, (15, 12, 20), 1)                               # visor slit
-        C(22, 14, 1.6, (255, 70, 60))
-        C(30, 14, 1.6, (255, 70, 60))
-        sw = Pic((36 * S, 36 * S), pygame.SRCALPHA)
-        draw.polygon(sw, (205, 210, 228), [(16 * S, 5 * S), (18 * S, 0), (20 * S, 5 * S), (20 * S, 25 * S), (16 * S, 25 * S)])
-        draw.line(sw, (160, 100, 235), (18 * S, 6 * S), (18 * S, 23 * S), S)
-        draw.rect(sw, (205, 165, 60), (10 * S, 25 * S, 16 * S, 3 * S), border_radius=S)
-        draw.rect(sw, (90, 55, 30), (17 * S, 28 * S, 2 * S, 5 * S))
-        draw.circle(sw, (205, 165, 60), (18 * S, 34 * S), 2 * S)
-        extra['sword'] = transform.smoothscale(sw, (36 * scale, 36 * scale)).convert_alpha()
-    elif kind == 'spider':
-        leg = (40, 22, 48)
-        for side in (-1, 1):
-            for i in range(4):
-                kx, ky = 26 + side * (12 + i), 20 + i * 6
-                fx, fy = 26 + side * (23 - abs(i - 1.5)), 26 + i * 8
-                L([(26, 28), (kx, ky - 6), (fx, fy)], leg, 2.6)
-        C(26, 33, 12, (62, 26, 78))                                      # abdomen
-        P([(23, 28), (29, 28), (26, 33), (29, 38), (23, 38), (26, 33)], (215, 30, 40))
-        C(26, 19, 8.5, (82, 38, 98))
-        for ex, ey, er in ((22, 16, 1.8), (30, 16, 1.8), (24, 19.5, 1.3), (28, 19.5, 1.3), (20, 19, 1), (32, 19, 1)):
-            C(ex, ey, er, (255, 60, 70))
-        P([(23, 24), (25, 24), (24, 29)], (240, 240, 230))
-        P([(27, 24), (29, 24), (28, 29)], (240, 240, 230))
+        out['sword'] = figure('sword', 36 * scale)
     elif kind == 'snake':
-        E(9, 13, 34, 26, (95, 175, 62))
-        E(14, 15, 24, 9, (70, 140, 48))
-        for x in (17, 26, 33):
-            P([(x - 3, 19), (x, 16), (x + 3, 19), (x, 22)], (55, 115, 40))
-        C(18, 24, 4, (250, 220, 60))
-        C(34, 24, 4, (250, 220, 60))
-        Rr(17.3, 21, 1.4, 6, (20, 20, 10))
-        Rr(33.3, 21, 1.4, 6, (20, 20, 10))
-        C(23, 33, 1, (30, 50, 20))
-        C(29, 33, 1, (30, 50, 20))
-        L([(26, 38), (26, 44), (23, 48)], (220, 40, 50), 1.4)
-        L([(26, 44), (29, 48)], (220, 40, 50), 1.4)
-        segs = []
-        for i in range(SNAKE_SEGMENTS):
-            r = 13 - 6 * i / (SNAKE_SEGMENTS - 1)
-            n = int(r * 2 + 4)
-            g = Pic((n * S, n * S), pygame.SRCALPHA)
-            c = n * S / 2
-            draw.circle(g, (60, 120, 42), (c, c), r * S)
-            draw.circle(g, (95, 175, 62), (c, c), (r - 1.3) * S)
-            draw.polygon(g, (55, 115, 40), [(c - r * 0.55 * S, c), (c, c - r * 0.55 * S), (c + r * 0.55 * S, c), (c, c + r * 0.55 * S)])
-            draw.circle(g, (150, 210, 110), (c - r * 0.35 * S, c - r * 0.4 * S), r * 0.25 * S)
-            segs.append(transform.smoothscale(g, (n * scale, n * scale)).convert_alpha())
-        extra['segs'] = segs
-        extra['segs_white'] = []
-        for g in segs:
-            w = g.copy()
-            w.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
-            extra['segs_white'].append(w)
+        radii = [13 - 6 * i / (SNAKE_SEGMENTS - 1) for i in range(SNAKE_SEGMENTS)]
+        out['segs'] = [figure('snake_part', r / 13.6 * 30 * scale) for r in radii]
+        out['segs_white'] = [hit_flash(g) for g in out['segs']]
     elif kind == 'witch':
-        L([(5, 44), (54, 40)], (120, 80, 40), 3)                         # broom
-        P([(0, 38), (10, 41), (11, 46), (1, 51)], (215, 185, 95))
-        for k in range(4):
-            draw.line(s, (170, 140, 60), (2 * S, (40 + k * 3) * S), (10 * S, (42 + k) * S), S)
-        P([(23, 23), (37, 23), (42, 43), (19, 44)], (105, 40, 145))       # dress
-        Rr(36, 27, 9, 4, (105, 40, 145), 2)                              # arm on the broom
-        C(45, 30, 2.5, (150, 215, 110))
-        C(30, 17, 7.5, (150, 215, 110))
-        P([(36, 16), (41, 19), (36, 20)], (120, 185, 90))                # nose
-        C(28, 15.5, 1.5, (20, 10, 30))
-        C(33, 15.5, 1.5, (20, 10, 30))
-        L([(23, 14), (19, 24)], (230, 110, 40), 2)                       # hair
-        L([(25, 12), (21, 22)], (230, 110, 40), 2)
-        E(16, 9, 29, 6, (28, 22, 34))                                    # hat brim
-        P([(23, 11), (38, 11), (35, 3), (28, -1)], (28, 22, 34))
-        P([(28, -1), (35, 3), (22, 2)], (28, 22, 34))
-        Rr(23, 8, 15, 2.5, (120, 50, 160))
-        cat = Pic((26 * S, 26 * S), pygame.SRCALPHA)
-        fur = (32, 30, 38)
-        draw.circle(cat, fur, (13 * S, 16 * S), 8 * S)
-        draw.circle(cat, fur, (13 * S, 9 * S), 6 * S)
-        draw.polygon(cat, fur, [(8 * S, 7 * S), (8 * S, 1 * S), (12 * S, 5 * S)])
-        draw.polygon(cat, fur, [(18 * S, 7 * S), (18 * S, 1 * S), (14 * S, 5 * S)])
-        draw.circle(cat, (200, 240, 80), (10.5 * S, 9 * S), 1.6 * S)
-        draw.circle(cat, (200, 240, 80), (15.5 * S, 9 * S), 1.6 * S)
-        draw.lines(cat, fur, False, [(20 * S, 20 * S), (24 * S, 16 * S), (24 * S, 10 * S)], int(2 * S))
-        draw.circle(cat, (255, 170, 40), (24 * S, 9 * S), 1.8 * S)  # lit fuse
-        extra['cat'] = transform.smoothscale(cat, (26 * scale, 26 * scale)).convert_alpha()
-    if kind == 'santa':           # in his sleigh, with the sack of presents behind him
-        red, fur, skin, gold = (210, 35, 42), (248, 248, 248), (250, 208, 178), (240, 195, 65)
-        C(13, 25, 9.5, (150, 105, 60))                                   # sack
-        Rr(7, 13, 8, 7, (60, 145, 225), 1)
-        Rr(14, 14, 7, 6, (70, 180, 85), 1)
-        Rr(10.2, 13, 1.6, 7, (230, 50, 60))
-        P([(9, 18), (17, 18), (13, 15)], (130, 88, 50))
-        C(30, 28, 10.5, red)                                             # belly
-        Rr(28, 18, 4, 16, fur)
-        Rr(37, 21, 9, 4.5, red, 2)                                       # arm, waving
-        C(46.5, 22.5, 2.8, (40, 40, 45))
-        C(31, 14.5, 7, skin)                                             # head
-        for x, y, r in ((31, 22, 6), (26.5, 20, 3.8), (35.5, 20, 3.8), (31, 25.5, 4)):   # beard
-            C(x, y, r, fur)
-        C(26.2, 15.6, 1.4, (240, 140, 130))                              # rosy cheeks
-        C(35.8, 15.6, 1.4, (240, 140, 130))
-        for ex in (28.6, 33.4):                                          # laughing eyes
-            draw.arc(s, (60, 35, 30), ((ex - 1.4) * S, 12.2 * S, 2.8 * S, 2.2 * S), 0.3, math.pi - 0.3, max(1, int(0.8 * S)))
-        E(26.5, 16.6, 9, 3.4, fur)                                       # moustache
-        C(31, 16.3, 1.7, (238, 140, 125))                                # nose
-        P([(23.5, 10), (38.5, 10), (34, 3), (27, 1.5), (19, 5.5)], red)  # hat, flopping back
-        Rr(23, 8, 16, 3.4, fur, 1)
-        C(19, 6, 2.7, fur)
-        P([(3, 33), (46, 33), (51, 26), (56, 28), (51, 43), (9, 45), (2, 39)], (175, 25, 35))   # sleigh
-        L([(3, 34.5), (46, 34.5), (51.5, 27.5)], gold, 1.5)
-        L([(14, 44.5), (14, 50)], gold, 1.6)
-        L([(40, 43.5), (40, 50)], gold, 1.6)
-        L([(2, 47.5), (5, 50.5), (47, 50.5), (54, 45)], gold, 2)          # runner
-        extra['gifts'] = [make_gift_sprite(c, r, 18 * scale) for c, r in GIFT_LOOKS]
-
-    base = lit(transform.smoothscale(s, (N * scale, N * scale))).convert_alpha()
-    white = base.copy()
-    white.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)
-    out = dict(extra)
-    for name, img in (('base', base), ('white', white)):
-        out[(name, 1)] = img
-        out[(name, -1)] = transform.flip(img, True, False)
+        out['cat'] = figure('cat', 26 * scale)
+    elif kind == 'santa':
+        out['gifts'] = [make_gift_sprite(c, r, 18 * scale) for c, r in GIFT_LOOKS]
     return out
 
 
@@ -1352,24 +1045,8 @@ def make_santa_portrait():
 
 
 def make_rider_sprite():
-    """Top-down Ghost Rider on his motorcycle, facing +x."""
-    S = SS
-    s = Pic((38 * S, 24 * S), pygame.SRCALPHA)
-    draw.ellipse(s, (18, 18, 20), (1 * S, 8 * S, 11 * S, 8 * S))       # back wheel
-    draw.ellipse(s, (18, 18, 20), (27 * S, 8.5 * S, 10 * S, 7 * S))    # front wheel
-    draw.rect(s, (90, 20, 15), (8 * S, 8 * S, 22 * S, 8 * S), border_radius=3 * S)
-    draw.rect(s, (190, 190, 200), (19 * S, 9.5 * S, 7 * S, 5 * S), border_radius=2 * S)   # chrome tank
-    draw.line(s, (160, 160, 170), (28 * S, 3 * S), (28 * S, 21 * S), int(1.6 * S))          # handlebars
-    draw.ellipse(s, (35, 28, 26), (11 * S, 4 * S, 11 * S, 16 * S))     # leather jacket
-    draw.line(s, (35, 28, 26), (18 * S, 6 * S), (28 * S, 4 * S), int(2.4 * S))
-    draw.line(s, (35, 28, 26), (18 * S, 18 * S), (28 * S, 20 * S), int(2.4 * S))
-    draw.circle(s, (240, 235, 215), (18 * S, 12 * S), 4.2 * S)         # skull
-    draw.circle(s, (20, 10, 10), (20 * S, 10.5 * S), 1 * S)
-    draw.circle(s, (20, 10, 10), (20 * S, 13.5 * S), 1 * S)
-    for k, col in enumerate(((255, 120, 20), (255, 200, 60))):              # flaming hair
-        r = 4.5 - k * 1.8
-        draw.polygon(s, col, [(15 * S, (12 - r) * S), (5 * S + k * 3 * S, 12 * S), (15 * S, (12 + r) * S)])
-    return transform.smoothscale(s, (38, 24)).convert_alpha()
+    """Ghost Rider on his motorcycle from above, facing +x."""
+    return transform.smoothscale(art('rider.png'), (41, 27)).convert_alpha()
 
 
 def make_crate_sprite():
@@ -1416,45 +1093,10 @@ def faded(img, k):
     return img
 
 
-def make_tree_sprite(seed):
-    rnd = random.Random(seed + 100)
-    S = SS
-    s = Pic((36 * S, 46 * S), pygame.SRCALPHA)
-    draw.rect(s, (85, 60, 35), (15 * S, 26 * S, 6 * S, 18 * S), border_radius=2 * S)
-    blobs = [(rnd.uniform(9, 27), rnd.uniform(10, 24), rnd.uniform(7, 10)) for _ in range(6)]
-    for col, dx, dy, k in (((25, 70, 30), 1, 2, 1.0), ((40, 105, 42), 0, 0, 0.95), ((70, 145, 60), -1.5, -2, 0.55)):
-        for x, y, r in blobs:
-            draw.circle(s, col, ((x + dx) * S, (y + dy) * S), r * k * S)
-    return transform.smoothscale(s, (36, 46)).convert_alpha()
-
-
 def make_gib_sprites(kind):
     """Severed limbs for splattered spectators: head, two arms, two legs, a bone."""
-    skin, cloth = {'mummy': ((222, 208, 165), (200, 185, 140)), 'zombie': ((125, 170, 95), (70, 85, 130)),
-                   'vampire': ((225, 220, 235), (30, 20, 40)), 'ghost': ((235, 240, 255), (215, 222, 245))}[kind]
-    blood = (150, 10, 15)
-    S = SS
-
-    def piece(w, h, col, stump=True):
-        s = Pic((w * S, h * S), pygame.SRCALPHA)
-        draw.rect(s, col, (0, 0, w * S, h * S), border_radius=int(h * S / 2))
-        if stump:
-            draw.circle(s, blood, (int((w - h / 2) * S), int(h * S / 2)), int(h * S / 2))
-        return transform.smoothscale(s, (w, h)).convert_alpha()
-
-    head = Pic((10 * S, 11 * S), pygame.SRCALPHA)
-    draw.circle(head, skin, (5 * S, 5 * S), 5 * S)
-    draw.ellipse(head, blood, (2 * S, 8 * S, 6 * S, 3 * S))
-    for ex in (3.3, 6.7):
-        draw.circle(head, (20, 10, 10), (ex * S, 4.5 * S), S)
-    bone = Pic((10 * S, 4 * S), pygame.SRCALPHA)
-    draw.rect(bone, (235, 230, 215), (1.5 * S, 1.2 * S, 7 * S, 1.6 * S))
-    for x in (1.5, 8.5):
-        for y in (1.2, 2.8):
-            draw.circle(bone, (235, 230, 215), (x * S, y * S), 1.2 * S)
-    return [transform.smoothscale(head, (10, 11)).convert_alpha(),
-            piece(9, 3, skin), piece(9, 3, skin), piece(10, 4, cloth), piece(10, 4, cloth),
-            transform.smoothscale(bone, (10, 4)).convert_alpha()]
+    head, arm, leg = (art(f'gib_{kind}_{part}.png') for part in ('head', 'arm', 'leg'))
+    return [head, arm, arm, leg, leg, art('gib_bone.png')]
 
 
 def make_blood_splat(dx, dy):
@@ -1888,9 +1530,10 @@ class Track:
 
     def __init__(self, vignette):
         self.vignette = vignette
-        self.tree_sprites = [make_tree_sprite(i) for i in range(3)]
-        self.tree_shadow = Pic((34, 14), pygame.SRCALPHA)
-        draw.ellipse(self.tree_shadow, (0, 0, 0, 80), (0, 0, 34, 14))
+        self.tree_sprites = [art(f'tree{i}.png') for i in range(4)]
+        shadow = Pic((52, 30), pygame.SRCALPHA)
+        draw.ellipse(shadow, (0, 0, 0, 150), (6, 6, 40, 18))
+        self.tree_shadow = Pic.of(pygame.transform.gaussian_blur(shadow.s, 3 * Q))
         self.skid = Pic((3, 3), pygame.SRCALPHA)
         self.skid.fill((18, 18, 20, 70))
         self.generate()
@@ -1947,7 +1590,7 @@ class Track:
                 break
             x, y = random.uniform(20, W - 20), random.uniform(HUD + 30, H - 10)
             if self.dist2(x, y) > (TRACK_W / 2 + 60) ** 2 and all(math.dist((x, y), t[:2]) > 45 for t in self.trees):
-                self.trees.append((x, y, random.randrange(3)))
+                self.trees.append((x, y, random.randrange(4)))
 
         # spectators stand in small crowds just outside the curbs
         self.spots = []
@@ -2039,34 +1682,51 @@ class Track:
 
     def render(self):
         s = Pic((W, H))
-        s.fill(GRASS)
-        for i in range(-H, W + H, 70):   # mowing stripes
-            draw.polygon(s, lerp_color(GRASS, (255, 255, 255), 0.05), [(i, HUD), (i + 35, HUD), (i + 35 + H, H), (i + H, H)])
-        for _ in range(2500):
-            sh = random.randint(-16, 10)
-            s.fill(lerp_color(GRASS, (0, 0, 0) if sh < 0 else (255, 255, 255), abs(sh) / 100),
-                   (random.randint(0, W), random.randint(HUD, H), 2, 2))
+        s.blit(transform.flip(art('grass.jpg'), random.random() < 0.5, random.random() < 0.5), (0, HUD))
+        s.fill((20, 22, 26), (0, 0, W, HUD))
         hw = TRACK_W / 2
-        for x, y in self.pts:   # dirt verge
-            draw.circle(s, (104, 92, 64), (x, y), hw + 7)
         n = self.n
-        for i in range(n):      # red and white curbs
+
+        def ribbon(width, color):
+            """The track as a layer of its own, `width` to each side of the middle."""
+            layer = Pic((W, H), pygame.SRCALPHA)
+            layer.fill((*color[:3], 0))
+            for x, y in self.pts:
+                draw.circle(layer, color, (x, y), width)
+            return layer
+
+        # the shoulder: earth, fading into the grass. Blurred at a quarter of the size, which is much faster and looks the same
+        verge = pygame.transform.smoothscale(ribbon(hw + 11, (74, 58, 38, 225)).s, (W * Q // 4, H * Q // 4))
+        s.blit(Pic.of(pygame.transform.smoothscale(pygame.transform.gaussian_blur(verge, Q), (W * Q, H * Q))), (0, 0))
+        for i in range(n):      # red and white curbs, lit from the upper left
             j = (i + 1) % n
-            col = (215, 40, 35) if (i // 2) % 2 else (235, 235, 235)
+            col = (206, 44, 38) if (i // 2) % 2 else (232, 230, 224)
             for side in (-1, 1):
-                quad = [(self.pts[a][0] + self.nx[a] * side * r, self.pts[a][1] + self.ny[a] * side * r)
-                        for a, r in ((i, hw - 5), (i, hw + 2), (j, hw + 2), (j, hw - 5))]
-                draw.polygon(s, col, quad)
-        road = Pic((W, H), pygame.SRCALPHA)
-        for x, y in self.pts:
-            draw.circle(s, ASPHALT, (x, y), hw - 5)
-            draw.circle(road, (255, 255, 255), (x, y), hw)
+                light = -(self.nx[i] * 0.5 + self.ny[i] * 0.62) * side * 0.16
+                for r0, r1, k in ((hw - 6, hw + 3, light - 0.12), (hw - 4.5, hw + 1.5, light + 0.06)):
+                    quad = [(self.pts[a][0] + self.nx[a] * side * r, self.pts[a][1] + self.ny[a] * side * r)
+                            for a, r in ((i, r0), (i, r1), (j, r1), (j, r0))]
+                    draw.polygon(s, lerp_color(col, (0, 0, 0) if k < 0 else (255, 255, 255), min(1, abs(k) * 1.6)), quad)
+        road = ribbon(hw, (255, 255, 255, 255))
         self.mask = pygame.mask.from_surface(pygame.transform.smoothscale(road.s, (W, H)))
-        for _ in range(5000):
-            x, y = random.randint(0, W - 1), random.randint(HUD, H - 1)
-            if self.mask.get_at((x, y)):
-                sh = random.randint(-10, 12)
-                s.fill(lerp_color(ASPHALT, (0, 0, 0) if sh < 0 else (255, 255, 255), abs(sh) / 100), (x, y, 2, 2))
+        shade = ribbon(hw - 4.4, (24, 22, 24, 255))     # a dark rim where the asphalt meets the curb
+        s.blit(shade, (0, 0))
+        asphalt = ribbon(hw - 5.6, (255, 255, 255, 255))
+        tile = art('asphalt.jpg')
+        tiles = Pic((W, H), pygame.SRCALPHA)
+        tw, th = tile.get_size()
+        for y in range(0, H, int(th)):
+            for x in range(0, W, int(tw)):
+                tiles.blit(tile, (x, y))
+        asphalt.blit(tiles, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        s.blit(asphalt, (0, 0))
+        for side in (-1, 1):    # painted edge lines
+            for i in range(n):
+                j = (i + 1) % n
+                draw.line(s, (176, 174, 168), *[(self.pts[a][0] + self.nx[a] * side * (hw - 8.6), self.pts[a][1] + self.ny[a] * side * (hw - 8.6))
+                                                for a in (i, j)], 1.3)
+        worn = pygame.transform.smoothscale(ribbon(hw * 0.42, (16, 14, 16, 74)).s, (W * Q // 4, H * Q // 4))     # rubber on the racing line
+        s.blit(Pic.of(pygame.transform.smoothscale(pygame.transform.gaussian_blur(worn, 2 * Q), (W * Q, H * Q))), (0, 0))
         for k in range(MAX_PLAYERS):   # grid slot markings
             x, y, a, _, _ = self.grid_pos(k)
             ca, sa = math.cos(a), math.sin(a)
@@ -2081,7 +1741,7 @@ class Track:
         for rp in self.ramps:
             self.draw_ramp(s, shade, rp)
         for x, y, _ in self.trees:
-            s.blit(self.tree_shadow, (x - 9, y - 5))
+            s.blit(self.tree_shadow, (x - 14, y - 13))
         s.blit(self.vignette, (0, HUD))
         self.surface = s.convert()
 
@@ -2742,20 +2402,24 @@ class Game:
         self.ghouls = []
         self.pickups = []    # [x, y, life] small ammo drops in co-op
         self.ghoul_sprites = {k: make_ghoul_sprites(k) for k in GHOUL_KINDS + ELF_KINDS}
-        self.ghoul_shadow = Pic((26, 10), pygame.SRCALPHA)
-        draw.ellipse(self.ghoul_shadow, (0, 0, 0, 90), (0, 0, 26, 10))
+        shadow = Pic((40, 24), pygame.SRCALPHA)
+        draw.ellipse(shadow, (0, 0, 0, 150), (7, 7, 28, 11))
+        self.ghoul_shadow = Pic.of(pygame.transform.gaussian_blur(shadow.s, 2 * Q))
         self.splats = {}
-        for kind in ('mummy', 'zombie', 'vampire'):
-            sp = Pic((40, 40), pygame.SRCALPHA)
-            col = tuple(int(c * 0.6) for c in GHOUL_COLORS[kind]) + (150,)
-            for _ in range(7):
-                draw.circle(sp, col, (random.randint(10, 30), random.randint(10, 30)), random.randint(3, 8))
-            self.splats[kind] = sp
+        for kind, col in (('mummy', (190, 165, 115, 150)), ('zombie', (92, 122, 40, 215)), ('vampire', (112, 18, 26, 215))):
+            self.splats[kind] = [transform.rotate(art(f'stain{n % 3}.png'), n * 60) for n in range(6)]
+            for sp in self.splats[kind]:
+                sp.fill(col, special_flags=pygame.BLEND_RGBA_MULT)
+        self.web_sprites = []       # fading: strongest first
+        for n in range(8):
+            web = transform.smoothscale(art('web.png'), (T, T))
+            web.fill((255, 255, 255, 235 - n * 28), special_flags=pygame.BLEND_RGBA_MULT)
+            self.web_sprites.append(web)
         self.text_cache = {}
         self.lobby_cache = None
         self.special_sprites = {k: make_special_sprites(k) for k in SPECIALS}
         self.boss_sprites = {k: make_boss_sprites(k) for k in BOSS_KINDS + ('santa',)}
-        self.boss_shadow = transform.smoothscale(self.ghoul_shadow, (40, 15))
+        self.boss_shadow = transform.smoothscale(self.ghoul_shadow, (66, 38))
         self.bosses = []
         self.boss_shots = []
         self.boss_pending = None   # (kind, hp) of the boss this wave still has to bring
@@ -2782,7 +2446,7 @@ class Game:
         self.gib_sprites = {k: make_gib_sprites(k) for k in GHOUL_KINDS}
         self.blood_dot = Pic((10, 10), pygame.SRCALPHA)
         draw.circle(self.blood_dot, (130, 8, 12, 180), (5, 5), 4)
-        self.spec_shadow = transform.smoothscale(self.ghoul_shadow, (18, 7))
+        self.spec_shadow = transform.smoothscale(self.ghoul_shadow, (28, 17))
         self.flow = None
         self.flow_timer = 0.0
         self.wave = 0
@@ -4057,7 +3721,7 @@ class Game:
         player.kills += 1
         col = GHOUL_COLORS[gh.kind]
         if gh.kind in self.splats:
-            self.arena.decal(self.splats[gh.kind], gh.x, gh.y)
+            self.arena.decal(random.choice(self.splats[gh.kind]), gh.x, gh.y)
         for _ in range(22):
             a = random.uniform(0, math.tau)
             sp = random.uniform(40, 200)
@@ -5084,14 +4748,7 @@ class Game:
 
     def draw_webs(self, w):
         for (c, r), life in self.webs.items():
-            col = lerp_color(FLOOR, (215, 215, 225), min(1.0, life / 3))   # fades out at the end
-            x, y = tile_center(c, r)
-            h = T / 2 - 2
-            for dx, dy in ((h, 0), (0, h), (h * 0.7, h * 0.7), (h * 0.7, -h * 0.7)):
-                draw.line(w, col, (x - dx, y - dy), (x + dx, y + dy))
-            for k in (0.4, 0.8):
-                draw.polygon(w, col, [(x + math.cos(a * math.pi / 4) * h * k, y + math.sin(a * math.pi / 4) * h * k)
-                                             for a in range(8)], 1)
+            blit_center(w, self.web_sprites[int((1 - min(1.0, life / 3)) * 7.99)], *tile_center(c, r))
 
     def draw_boss(self, w, b):
         spr = self.boss_sprites[b.kind]
@@ -5102,9 +4759,12 @@ class Game:
             return
         if b.windup > 0 and b.aim:   # where the throw will go: always straight along a row or column
             ax, ay, d = b.aim
-            for k in range(BOSS_R + 6, int(d), 22):
+            for k in range(BOSS_R + 6 + int(self.now * 90) % 24, int(d), 24):       # arrows of light running that way
                 x, y = b.x + ax * k, b.y + ay * k
-                draw.line(w, (255, 70, 50), (x, y), (x + ax * 10, y + ay * 10), 3)
+                add_glow(w, (110, 26, 12), x, y, 15)
+                for size, col, width in ((7, (255, 70, 40), 4), (6, (255, 214, 170), 1.5)):
+                    draw.lines(w, col, False, [(x - ax * size + ay * size, y - ay * size + ax * size), (x, y),
+                                               (x - ax * size - ay * size, y - ay * size - ax * size)], width)
         flying = b.kind in FLYING_BOSSES
         if b.kind == 'santa' and scale >= 1:
             self.draw_santa_aim(w, b)
@@ -5145,15 +4805,12 @@ class Game:
                 add_glow(w, (50, 30, 80), s.x, s.y, 26)
                 blit_center(w, img, s.x, s.y)
             elif s.kind == 'web':
-                draw.circle(w, (235, 235, 245), (s.x, s.y), 7)
-                for k in range(3):
-                    a = s.spin + k * math.pi / 3
-                    draw.line(w, (170, 170, 185), (s.x - math.cos(a) * 9, s.y - math.sin(a) * 9),
-                                     (s.x + math.cos(a) * 9, s.y + math.sin(a) * 9))
+                add_glow(w, (70, 74, 90), s.x, s.y, 20)
+                blit_center(w, transform.rotozoom(self.web_sprites[0], math.degrees(s.spin), 0.62), s.x, s.y)
             elif s.kind == 'spit':
-                add_glow(w, (40, 90, 10), s.x, s.y, 20)
-                draw.circle(w, (150, 230, 60), (s.x, s.y), 6)
-                draw.circle(w, (220, 255, 160), (s.x - 2, s.y - 2), 2)
+                add_glow(w, (70, 150, 20), s.x, s.y, 26)
+                add_glow(w, (150, 255, 70), s.x, s.y, 15)
+                add_glow(w, (200, 255, 160), s.x, s.y, 9)
             elif s.kind == 'cat':
                 cat = self.boss_sprites['witch']['cat']
                 blit_center(w, self.ghoul_shadow, s.x, s.y + 8)
@@ -5215,7 +4872,7 @@ class Game:
         for _, kind, o in objs:
             if kind == 0:
                 img = tr.tree_sprites[o[2]]
-                w.blit(img, (o[0] - 18, o[1] - 42))
+                w.blit(img, (o[0] - 19.5, o[1] - 43.5))
             elif kind == 3:
                 self.draw_rider(w, o)
             elif kind == 1:
