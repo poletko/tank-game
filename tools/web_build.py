@@ -14,11 +14,23 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / 'web' / 'tankarena'
 TITLE = "Tank Arena V3 - auto-aim"
-BUILD = "v3.0.7"      # shown by ?info=1, so it is clear which build a device is running
+BUILD = "v3.0.8"      # shown by ?info=1, so it is clear which build a device is running
 
 # pygbag's runtime looks for its packages on localhost:8000 when the page is opened as "localhost", which ends in a black
 # page unless pygbag's own test server is running; 127.0.0.1 is the same computer without that special case
-STYLE = """<script>if (location.hostname === 'localhost') location.hostname = '127.0.0.1'</script>
+# The engine (Python and pygame for the browser) is served from ../engine/, fetched once by tools/get_engine.py, so the game
+# starts without internet. Python's side of it asks for its packages at the full internet address; those requests are turned.
+CDN = 'https://pygame-web.github.io/cdn/'
+STYLE = """<script>
+        if (location.hostname === 'localhost') location.hostname = '127.0.0.1';
+        (() => {
+            const far = 'https://pygame-web.github.io/cdn/', near = new URL('../engine/', location.href).href;
+            const turn = url => String(url).startsWith(far) ? near + String(url).slice(far.length) : url;
+            const get = window.fetch, open = XMLHttpRequest.prototype.open;
+            window.fetch = (what, ...rest) => get.call(window, what instanceof Request ? what : turn(what), ...rest);
+            XMLHttpRequest.prototype.open = function (how, url, ...rest) { return open.call(this, how, turn(url), ...rest); };
+        })();
+    </script>
     <style>
         html, body { background: #000 !important; overflow: hidden; height: 100%; touch-action: none; }
         canvas.emscripten { touch-action: none; outline: none; }
@@ -38,6 +50,10 @@ def patch(html, script):
     swap('<meta name="viewport" content="height=device-height, initial-scale=1.0">', '')
     swap('<meta name="viewport" content="width=device-width, initial-scale=1.0">',
          '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">')
+    swap(f'<script src="{CDN}0.9.3//browserfs.min.js"></script>', '')      # not there any more, and not needed
+    swap(f'cdn : "{CDN}0.9.3/"', "cdn : new URL('../engine/0.9.3/', location.href).href")
+    swap(f'src="{CDN}0.9.3/pythons.js"', 'src="../engine/0.9.3/pythons.js"')
+    swap(f'src="{CDN}0.9.3/empty.html"', 'src="../engine/0.9.3/empty.html"')
     swap('</head>', STYLE)
     swap('</body>', f'<script>\n{script}</script>\n</body>')
     return html
