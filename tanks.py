@@ -2308,6 +2308,7 @@ class Settings:
         self.keys2 = dict(self.DEFAULT_KEYS2)    # player 2, who gets what player 1 gives up
         self.volume = 100       # percent, sound effects
         self.music = 60         # percent
+        self.music_on = True    # off keeps the volume for later
         self.auto_aim = True
         self.mute = False
         self.math = True
@@ -2340,6 +2341,7 @@ class Settings:
                 setattr(self, name, max(0, min(100, data[name])))
         self.auto_aim = data.get('auto_aim') is not False
         self.mute = data.get('mute') is True
+        self.music_on = data.get('music_on') is not False
         self.math = data.get('math') is not False
         if type(data.get('math_every')) is int:
             self.math_every = max(MATH_EVERY[0], min(MATH_EVERY[1], data['math_every']))
@@ -2356,7 +2358,7 @@ class Settings:
         if not self.saved:
             return
         raw = json.dumps({'version': 1, 'keys': self.keys, 'keys2': self.keys2,
-                          'volume': self.volume, 'music': self.music, 'mute': self.mute, 'math': self.math, 'math_every': self.math_every,
+                          'volume': self.volume, 'music': self.music, 'music_on': self.music_on, 'mute': self.mute, 'math': self.math, 'math_every': self.math_every,
                           'auto_aim': self.auto_aim})
         try:
             if WEB:
@@ -2372,7 +2374,7 @@ class Settings:
         return 0.0 if self.mute else self.volume / 100
 
     def music_loudness(self):
-        return 0.0 if self.mute else self.music / 100
+        return self.music / 100 if self.music_on and not self.mute else 0.0
 
     @staticmethod
     def usable(action, key):
@@ -2435,9 +2437,9 @@ class SettingsMenu:
         self.items = {}          # name -> rect
         for i, (action, _) in enumerate(P1_ACTIONS):
             self.items[action] = pygame.Rect(40 + (i // 5) * 370, 150 + OY + (i % 5) * 80, 355, 68)
-        for name, y in (('volume', 140), ('music', 206), ('mute', 272), ('auto_aim', 392), ('math', 458),
-                        ('math_every', 524)):
-            self.items[name] = pygame.Rect(800, y + OY, 440, 58)
+        for name, y in (('volume', 134), ('music', 192), ('music_on', 250), ('mute', 308), ('auto_aim', 398), ('math', 456),
+                        ('math_every', 514)):
+            self.items[name] = pygame.Rect(800, y + OY, 440, 50)
         self.items['reset'] = pygame.Rect(40, 610 + OY, 355, 68)
         self.items['back'] = pygame.Rect(800, 610 + OY, 440, 68)
         if game.full_state():
@@ -2450,9 +2452,11 @@ class SettingsMenu:
 
     def set_volume(self, name, v):
         v = int(clamp(v, 0, 100))
-        if v != getattr(self.st, name) or self.st.mute:
+        if v != getattr(self.st, name) or self.st.mute or (name == 'music' and not self.st.music_on):
             setattr(self.st, name, v)
             self.st.mute = False
+            if name == 'music':
+                self.st.music_on = True
             self.apply_volume()
 
     def apply_volume(self):
@@ -2495,6 +2499,12 @@ class SettingsMenu:
             self.capture, self.armed, self.wait = name, False, 0.0
         elif name == 'mute':
             st.mute = not st.mute
+            self.apply_volume()
+            self.finish_volume()
+        elif name == 'music_on':
+            st.music_on = not st.music_on
+            if st.music_on:
+                st.mute = False
             self.apply_volume()
             self.finish_volume()
         elif name == 'auto_aim':
@@ -2609,7 +2619,7 @@ class SettingsMenu:
 
     def draw(self):
         g, st = self.g, self.st
-        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.music, st.mute, st.math, st.math_every, g.full_state(),
+        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.music, st.music_on, st.mute, st.math, st.math_every, g.full_state(),
                  st.auto_aim)
         if self.cache is None or self.cache[0] != state:   # text is slow to draw in browsers, so only on a change
             bg = Pic((W, H)).convert()
@@ -2629,7 +2639,7 @@ class SettingsMenu:
         g.text("NASTAVITVE", g.font_med, self.GOLD, (W // 2, 50 + OY), bg)
         put("TIPKE ZA IGRALCA 1", g.font_small, self.GOLD, 40, 118 + OY)
         put("ZVOK", g.font_small, self.GOLD, 800, 112 + OY)
-        put("IGRA", g.font_small, self.GOLD, 800, 364 + OY)
+        put("IGRA", g.font_small, self.GOLD, 800, 380 + OY)
         for name, r in self.items.items():
             on = name == self.focus
             waiting = name == self.capture
@@ -2648,9 +2658,9 @@ class SettingsMenu:
             put(f"{v} %", g.font_hud, (150, 210, 255), track.x - 26, r.centery, True)
             draw.rect(bg, (12, 13, 16), track, border_radius=6)
             x = track.x + track.w * v // 100
-            draw.rect(bg, (110, 112, 120) if st.mute else (110, 200, 110), (track.x, track.y, x - track.x, track.h), border_radius=6)
+            draw.rect(bg, (110, 112, 120) if st.mute or (name == 'music' and not st.music_on) else (110, 200, 110), (track.x, track.y, x - track.x, track.h), border_radius=6)
             draw.circle(bg, (235, 235, 240), (x, r.centery), 16)
-        for name, label, value in (('mute', "Izklopi ves zvok", st.mute), ('auto_aim', "Samodejno merjenje", st.auto_aim),
+        for name, label, value in (('music_on', "Predvajaj glasbo", st.music_on and not st.mute), ('mute', "Izklopi ves zvok", st.mute), ('auto_aim', "Samodejno merjenje", st.auto_aim),
                                    ('math', "Matematične naloge", st.math)):
             r = self.items[name]
             put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
