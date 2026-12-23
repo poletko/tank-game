@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tank Arena - Game Library</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: #101820; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.container { width: 100%; max-width: 800px; text-align: center; }
+h1 { font-size: clamp(32px, 6vw, 52px); color: #f4d35e; margin-bottom: 10px; }
+.subtitle { color: #aebbc7; margin-bottom: 40px; }
+.card { background: #1e2b36; border: 1px solid #344654; border-radius: 18px; padding: 32px; text-align: left; margin-bottom: 20px; }
+.card h2 { margin-top: 0; color: #f4d35e; }
+.card p { color: #c4cdd5; line-height: 1.6; }
+.button { display: inline-block; background: #57c76f; color: #102015; text-decoration: none; font-weight: 700; padding: 14px 28px; border-radius: 10px; margin-top: 12px; }
+.footer { color: #8193a1; margin-top: 35px; font-size: 13px; }
+</style>
+<script src="to-https.js"></script></head>
+<body>
+<main class="container">
+  <h1>🎮 TANK ARENA</h1>
+  <p class="subtitle">Game Library · Raspberry Pi 4</p>
+
+  <section class="card">
+    <h2>TANK ARENA V3 - auto-aim</h2>
+    <p>
+      Everything from V2, plus auto-aim at the nearest enemy
+      and background music, including your own songs.
+    </p>
+    <a class="button" href="/v3/">▶ Start Game</a>
+  </section>
+
+  <section class="card">
+    <h2>TANK ARENA V2 - iPad/Mac Edition</h2>
+    <p>
+      Made for Safari on iPad and Mac: fits the screen, clean sound,
+      your own keys, volume and other settings.
+    </p>
+    <a class="button" href="/v2/">▶ Start Game</a>
+  </section>
+
+  <section class="card">
+    <h2>TANK ARENA - Original by Poletko</h2>
+    <p>
+      The original multiplayer tank battle game.
+    </p>
+    <a class="button" href="/original/">▶ Start Game</a>
+  </section>
+
+  <p class="footer">
+    Hosted on Raspberry Pi 4 · Kingston SSD
+  </p>
+</main>
+</body>
+</html>

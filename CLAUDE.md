@@ -2,6 +2,12 @@
 
 A local multiplayer top-down tank shooter for Linux, Windows and the browser in a single Python file using pygame. There are no asset files: graphics and sounds are generated in code at startup.
 
+## This version
+V3 "auto-aim" (branch `dev-v3`) and V2 "iPad/Mac Edition" (`dev-v2`) grew out of https://github.com/poletko/tank-game (`main`), which stays
+as it was. V3 = V2 + auto-aim + music; changes to the rules go into both. `tools/make_site.sh` builds all that the Pi serves.
+Raise `BUILD` in `tools/web_build.py` with every release, so `?info=1` tells which one a device runs. The GitHub workflows below
+belong to the original.
+
 ## Files
 - `tanks.py`: the whole game.
 - `run.sh` / `run.bat`: Linux / Windows launchers; they check that pygame is installed and pass args through (`--windowed`).
@@ -22,7 +28,7 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 
 ## Layout of tanks.py (top to bottom)
 1. **Constants:** screen 1280x720, 40 px tiles, 32x17 grid under a 40 px HUD bar. Tuning values:
-   `TANK_SPEED`, `FIRE_COOLDOWN`, `MAX_AMMO`, `CRATE_LIFE`, `CRATE_RESPAWN`, `WIN_SCORE`, `MAX_PLAYERS` (6).
+   `TANK_SPEED`, `FIRE_COOLDOWN`, `START_AMMO`, `CRATE_AMMO`, `MAX_AMMO` (two HUD rows of 12), `CRATE_LIFE`, `CRATE_RESPAWN`, `WIN_SCORE`, `MAX_PLAYERS` (6).
    Race tuning is in the `RACE_*`, `TRACK_*`, `RAMP_*` constants.
    `PLAYER_COLORS` needs at least `MAX_PLAYERS` entries. `CORNER_SPAWNS` are used first, then `SIDE_SPAWNS`.
    `KB_MAPS` holds the two keyboard players' bindings.
@@ -210,9 +216,6 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 - Performance budget: 120 FPS. Avoid per-frame full-screen alpha blits and per-tile alpha blits;
   bake them into cached layers instead. Measure with the smoke test's FPS line.
 
-## Delegating boilerplate
-For large, low-judgment additions (new standalone files, test suites, docs), the `pi-delegate` skill
-can hand the work to the local qwen3-coder-30b model. Always verify what it produces.
-
+## Hosting
 - Hosting: the engine is served from `/engine/` (made by `tools/get_engine.py`), not from the internet. `tools/pi/` sets up https on the
   Pi: Safari 27 runs plain http pages without its fast compiler, about ten times slower. 127.0.0.1 is exempt, so test at the real address.
