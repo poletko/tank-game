@@ -9,7 +9,7 @@ and throws exploding gifts, the others hunt him with tanks) and BUILDER (one pla
 ever bigger zombie waves).
 Keyboard (two players): P1 WASD + Q/E turret + SPACE fire + F special + X leave,
 P2 arrows + ,/. turret + RCTRL fire + / special + DELETE leave
-ENTER starts / pauses. Up to 6 players in total.
+ENTER starts / pauses. Up to 6 players in total. Player 1's keys can be changed in the settings (N, or the button).
 F11 toggles fullscreen, ESC returns to lobby / quits.
 Every 3 minutes of play a math break with 3 questions (Slovenian, end of 4th grade) appears at the next break
 between rounds or waves. Stick/D-pad up/down changes a digit, left/right picks the digit, A or START answers.
@@ -17,7 +17,9 @@ between rounds or waves. Stick/D-pad up/down changes a digit, left/right picks t
 import asyncio
 import base64
 import heapq
+import json
 import math
+import os
 import random
 import sys
 from array import array
@@ -244,9 +246,11 @@ SPAWNS = CORNER_SPAWNS + SIDE_SPAWNS
 
 KB_MAPS = {
     'kb1': dict(up=pygame.K_w, down=pygame.K_s, left=pygame.K_a, right=pygame.K_d,
-                ccw=pygame.K_q, cw=pygame.K_e, fire=pygame.K_SPACE, fire2=pygame.K_f, leave=pygame.K_x),
+                ccw=pygame.K_q, cw=pygame.K_e, fire=pygame.K_SPACE, fire2=pygame.K_f, leave=pygame.K_x,
+                start=pygame.K_RETURN),   # these are the defaults: Settings changes them
     'kb2': dict(up=pygame.K_UP, down=pygame.K_DOWN, left=pygame.K_LEFT, right=pygame.K_RIGHT,
-                ccw=pygame.K_COMMA, cw=pygame.K_PERIOD, fire=pygame.K_RCTRL, fire2=pygame.K_SLASH, leave=pygame.K_DELETE),
+                ccw=pygame.K_COMMA, cw=pygame.K_PERIOD, fire=pygame.K_RCTRL, fire2=pygame.K_SLASH, leave=pygame.K_DELETE,
+                start=pygame.K_RETURN),
 }
 FLOOR = (58, 60, 52)
 
@@ -445,13 +449,13 @@ class Quiz:
 
 # ---------------------------------------------------------------- sound
 
-def web_sound():
-    """The page's sound player (tools/web_sound.js), or None on the desktop or in a page without it."""
+def web_page(feature):
+    """The page's window object if it offers `feature` (see tools/), or None there and on the desktop."""
     if not WEB:
         return None
     try:
         import platform
-        return platform.window if platform.window.tankSoundPlay else None
+        return platform.window if getattr(platform.window, feature) else None
     except Exception:
         return None
 
@@ -461,7 +465,7 @@ class Sounds:
 
     def __init__(self):
         self.snd = {}
-        self.web = web_sound()
+        self.web = web_page('tankSoundPlay')
         if self.web:
             self.freq, self.ch = 22050, 1
         else:
@@ -553,6 +557,14 @@ class Sounds:
         else:
             s.play()
 
+    def set_volume(self, v):
+        """0 to 1, for every sound."""
+        if self.web:
+            self.web.tankSoundVolume(v)
+        else:
+            for s in self.snd.values():
+                s.set_volume(v)
+
 
 # ---------------------------------------------------------------- input
 
@@ -640,7 +652,7 @@ class Pad:
                 held.add('fire2')
             if keys[k['leave']]:
                 held |= {'b', 'back'}
-            if keys[pygame.K_RETURN] or keys[pygame.K_KP_ENTER]:
+            if keys[k['start']] or keys[pygame.K_RETURN] or keys[pygame.K_KP_ENTER]:   # Enter always works
                 held.add('start')
         self.move = apply_deadzone(mx, my)
         if mx < -0.6:   # directions as buttons, for menus (the math break)
@@ -2062,8 +2074,327 @@ class Bullet:
 
 # ---------------------------------------------------------------- game
 
+# ---------------------------------------------------------------- settings
+
+SETTINGS_KEY = 'tankarena.v2.settings'   # browser storage is shared by every page on the same address, so be specific
+SETTINGS_FILE = os.path.join(os.path.expanduser('~'), '.tankarena_v2.json')
+P1_ACTIONS = (('up', "Gor"), ('down', "Dol"), ('left', "Levo"), ('right', "Desno"), ('start', "Začetek / pavza"),
+              ('ccw', "Kupola levo"), ('cw', "Kupola desno"), ('fire', "Vstop + strel"), ('fire2', "Posebno orožje"),
+              ('leave', "Izstop"))
+MENU_KEY = pygame.K_n
+RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_TAB, pygame.K_F11, pygame.K_BACKSPACE, pygame.K_KP_ENTER, MENU_KEY)
+KEY_NAMES = {pygame.K_SPACE: "PRESLEDNICA", pygame.K_RETURN: "ENTER", pygame.K_UP: "GOR", pygame.K_DOWN: "DOL",
+             pygame.K_LEFT: "LEVO", pygame.K_RIGHT: "DESNO", pygame.K_LSHIFT: "L-SHIFT", pygame.K_RSHIFT: "R-SHIFT",
+             pygame.K_LCTRL: "L-CTRL", pygame.K_RCTRL: "R-CTRL", pygame.K_LALT: "L-ALT", pygame.K_RALT: "R-ALT",
+             pygame.K_LMETA: "L-CMD", pygame.K_RMETA: "R-CMD", pygame.K_DELETE: "DEL"}
+
+
+def key_name(k):
+    name = KEY_NAMES.get(k) or pygame.key.name(k).upper()
+    if name.startswith('[') and name.endswith(']') and len(name) == 3:   # pygame's way to write a keypad key
+        name = f"NUM {name[1]}"
+    return name or f"TIPKA {k}"
+
+
+class Settings:
+    """Player 1's keys, the volume and the math break switch; the only place they live."""
+
+    DEFAULT_KEYS = dict(KB_MAPS['kb1'])
+
+    def __init__(self):
+        self.keys = dict(self.DEFAULT_KEYS)
+        self.volume = 100       # percent
+        self.mute = False
+        self.math = True
+        self.saved = False      # only main() turns saving on, so tests never touch the player's settings
+
+    @classmethod
+    def load(cls):
+        st = cls()
+        st.saved = True
+        try:
+            if WEB:
+                import platform
+                raw = platform.window.localStorage.getItem(SETTINGS_KEY)
+            else:
+                with open(SETTINGS_FILE, encoding='utf-8') as f:
+                    raw = f.read()
+            st.read(json.loads(str(raw)))
+        except Exception:   # nothing saved yet, storage switched off, or damaged: play with the defaults
+            pass
+        return st
+
+    def read(self, data):
+        """Take what makes sense from saved data; anything odd keeps its default."""
+        if not isinstance(data, dict) or data.get('version') != 1:
+            return
+        vol = data.get('volume')
+        if type(vol) is int:
+            self.volume = max(0, min(100, vol))
+        self.mute = data.get('mute') is True
+        self.math = data.get('math') is not False
+        keys = data.get('keys')
+        if isinstance(keys, dict):
+            new = {a: keys.get(a, d) for a, d in self.DEFAULT_KEYS.items()}
+            if len(set(new.values())) == len(new) and all(type(k) is int and self.usable(a, k) for a, k in new.items()):
+                self.keys = new
+
+    def save(self):
+        if not self.saved:
+            return
+        raw = json.dumps({'version': 1, 'keys': self.keys, 'volume': self.volume, 'mute': self.mute, 'math': self.math})
+        try:
+            if WEB:
+                import platform
+                platform.window.localStorage.setItem(SETTINGS_KEY, raw)
+            else:
+                with open(SETTINGS_FILE, 'w', encoding='utf-8') as f:
+                    f.write(raw)
+        except Exception:   # private browsing or a read-only disk: the settings still hold until the game is closed
+            pass
+
+    def loudness(self):
+        return 0.0 if self.mute else self.volume / 100
+
+    @staticmethod
+    def usable(action, key):
+        if key == pygame.K_RETURN:
+            return action == 'start'
+        return key > 0 and key not in RESERVED_KEYS and key not in KB_MAPS['kb2'].values()
+
+    def bind(self, action, key):
+        """Give `action` a key; a key another action has is swapped with it. Returns (worked, message)."""
+        name = key_name(key)
+        if key <= 0:
+            return False, "Te tipke ni mogoče uporabiti."
+        if key in KB_MAPS['kb2'].values() and key != pygame.K_RETURN:
+            return False, f"{name} uporablja igralec 2."
+        if not self.usable(action, key):
+            return False, f"{name} je rezervirana za igro."
+        old = self.keys[action]
+        other = next((a for a, k in self.keys.items() if k == key and a != action), None)
+        labels = dict(P1_ACTIONS)
+        if other:
+            if not self.usable(other, old):
+                return False, f"{name} že uporablja: {labels[other]}."
+            self.keys[other] = old
+        self.keys[action] = key
+        return True, f"{labels[action]}: {name}" + (f"   •   {labels[other]}: {key_name(old)}" if other else "")
+
+    def move_keys(self):
+        """The four driving keys, short: WASD, or with slashes when their names are longer."""
+        names = [key_name(self.keys[a]) for a in ('up', 'left', 'down', 'right')]
+        return "".join(names) if all(len(n) == 1 for n in names) else "/".join(names)
+
+
+class SettingsMenu:
+    """The settings screen. Drawn by the game itself: the browser runtime takes every key press on the page, so HTML
+    fields would never get any. Mouse and touch both arrive as mouse events."""
+
+    BG, CARD, LINE, GOLD = (20, 22, 27), (33, 36, 43), (78, 82, 92), (240, 220, 120)
+
+    def __init__(self, game):
+        self.g, self.st = game, game.settings
+        self.capture = None      # the action waiting for a key
+        self.armed = False       # a key counts only after all keys were let go once
+        self.wait = 0.0
+        self.msg = ("", self.GOLD)
+        self.drag = False
+        self.done = False
+        self.cache = None
+        self.items = {}          # name -> rect
+        for i, (action, _) in enumerate(P1_ACTIONS):
+            self.items[action] = pygame.Rect(40 + (i // 5) * 370, 150 + OY + (i % 5) * 80, 355, 68)
+        self.items['volume'] = pygame.Rect(800, 185 + OY, 440, 68)
+        self.items['mute'] = pygame.Rect(800, 275 + OY, 440, 68)
+        self.items['math'] = pygame.Rect(800, 425 + OY, 440, 68)
+        self.items['reset'] = pygame.Rect(40, 610 + OY, 355, 68)
+        self.items['back'] = pygame.Rect(800, 610 + OY, 440, 68)
+        self.focus = 'back'
+
+    # ---- input
+
+    def set_volume(self, v):
+        v = int(clamp(v, 0, 100))
+        if v != self.st.volume or self.st.mute:
+            self.st.volume, self.st.mute = v, False
+            self.g.sounds.set_volume(self.st.loudness())
+
+    def volume_at(self, x):
+        r = self.items['volume']
+        return round((x - r.x - 20) / (r.w - 40) * 20) * 5
+
+    def finish_volume(self):
+        self.st.save()
+        self.g.sounds.play('pickup')
+
+    def activate(self, name):
+        st = self.st
+        self.capture = None
+        self.msg = ("", self.GOLD)
+        if name in st.keys:
+            self.capture, self.armed, self.wait = name, False, 0.0
+        elif name == 'mute':
+            st.mute = not st.mute
+            self.g.sounds.set_volume(st.loudness())
+            self.finish_volume()
+        elif name == 'math':
+            st.math = not st.math
+            self.g.quiz_clock = 0.0
+            st.save()
+            self.g.sounds.play('join')
+        elif name == 'reset':
+            st.keys = dict(st.DEFAULT_KEYS)
+            self.g.apply_keys()
+            st.save()
+            self.msg = ("Privzete tipke so obnovljene.", (150, 230, 140))
+            self.g.sounds.play('join')
+        elif name == 'back':
+            self.done = True
+
+    def key(self, k):
+        if self.capture:
+            if not self.armed:
+                return
+            if k == pygame.K_ESCAPE:
+                self.capture = None
+                return
+            ok, text = self.st.bind(self.capture, k)
+            self.msg = (text, (150, 230, 140) if ok else (255, 130, 110))
+            if ok:
+                self.capture = None
+                self.g.apply_keys()
+                self.st.save()
+            self.g.sounds.play('join' if ok else 'hit')
+        elif k in (pygame.K_ESCAPE, MENU_KEY):
+            self.done = True
+        elif k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            self.activate(self.focus)
+        else:
+            step = {pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1), pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0)}.get(k)
+            if step:
+                self.navigate(*step)
+
+    def navigate(self, dx, dy):
+        if self.focus == 'volume' and dx:
+            self.set_volume(self.st.volume + 5 * dx)
+            self.finish_volume()
+            return
+        cx, cy = self.items[self.focus].center
+        best = None
+        for name, r in self.items.items():
+            ox, oy = r.centerx - cx, r.centery - cy
+            ahead, aside = (ox * dx, abs(oy)) if dx else (oy * dy, abs(ox))
+            if ahead > 5 and (best is None or ahead + 3 * aside < best[0]):
+                best = (ahead + 3 * aside, name)
+        if best:
+            self.focus = best[1]
+
+    def pointer(self, e):
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            name = next((n for n, r in self.items.items() if r.collidepoint(e.pos)), None)
+            if name:
+                self.focus = name
+            if name == 'volume':
+                self.capture = None
+                self.drag = True
+                self.set_volume(self.volume_at(e.pos[0]))
+            elif name:
+                self.activate(name)
+            else:
+                self.capture = None
+        elif e.type == pygame.MOUSEMOTION and self.drag:
+            self.set_volume(self.volume_at(e.pos[0]))
+        elif e.type == pygame.MOUSEBUTTONUP and e.button == 1 and self.drag:
+            self.drag = False
+            self.finish_volume()
+
+    def update(self, dt, keys_down):
+        if self.capture and not self.armed:
+            self.wait += dt
+            self.armed = not keys_down or self.wait > 1.0   # don't wait forever for a key the browser lost track of
+        for pad in self.g.pads.values():
+            if pad.kind.startswith('kb'):
+                continue   # keyboards come in through key(), whatever their keys are set to
+            if self.capture:
+                if 'b' in pad.pressed:
+                    self.capture = None
+                continue
+            for name, step in (('up', (0, -1)), ('down', (0, 1)), ('left', (-1, 0)), ('right', (1, 0))):
+                if name in pad.pressed:
+                    self.navigate(*step)
+            if 'a' in pad.pressed:
+                self.activate(self.focus)
+            elif 'b' in pad.pressed:
+                self.done = True
+
+    # ---- drawing
+
+    def draw(self):
+        g, st = self.g, self.st
+        state = (self.focus, self.capture, self.msg, tuple(st.keys.values()), st.volume, st.mute, st.math)
+        if self.cache is None or self.cache[0] != state:   # text is slow to draw in browsers, so only on a change
+            bg = pygame.Surface((W, H)).convert()
+            self.render(bg)
+            self.cache = (state, bg)
+        g.screen.blit(self.cache[1], (0, 0))
+
+    def render(self, bg):
+        g, st = self.g, self.st
+        bg.fill(self.BG)
+
+        def put(s, font, col, x, y, right=False):
+            img = font.render(s, True, col)
+            r = img.get_rect(midright=(x, y)) if right else img.get_rect(midleft=(x, y))
+            bg.blit(img, r)
+
+        g.text("NASTAVITVE", g.font_med, self.GOLD, (W // 2, 50 + OY), bg)
+        put("TIPKE ZA IGRALCA 1", g.font_small, self.GOLD, 40, 118 + OY)
+        put("ZVOK", g.font_small, self.GOLD, 800, 118 + OY)
+        put("MATEMATIČNI ODMOR", g.font_small, self.GOLD, 800, 388 + OY)
+        for name, r in self.items.items():
+            on = name == self.focus
+            waiting = name == self.capture
+            pygame.draw.rect(bg, (70, 58, 24) if waiting else self.CARD, r, border_radius=10)
+            pygame.draw.rect(bg, self.GOLD if on else self.LINE, r, 3 if on else 1, border_radius=10)
+        for action, label in P1_ACTIONS:
+            r = self.items[action]
+            put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
+            if self.capture == action:
+                put("pritisni tipko", g.font_hud, self.GOLD, r.right - 16, r.centery, True)
+            else:
+                put(key_name(st.keys[action]), g.font_hud, (150, 210, 255), r.right - 16, r.centery, True)
+        r = self.items['volume']
+        put(f"Glasnost  {st.volume} %", g.font_hud, (225, 225, 230), r.x, r.y - 16)
+        track = pygame.Rect(r.x + 20, r.centery - 6, r.w - 40, 12)
+        pygame.draw.rect(bg, (12, 13, 16), track, border_radius=6)
+        x = track.x + track.w * st.volume // 100
+        col = (110, 112, 120) if st.mute else (110, 200, 110)
+        pygame.draw.rect(bg, col, (track.x, track.y, x - track.x, track.h), border_radius=6)
+        pygame.draw.circle(bg, (235, 235, 240), (x, r.centery), 18)
+        for name, label, value in (('mute', "Izklopi ves zvok", st.mute), ('math', "Naloge vsake 3 minute igre", st.math)):
+            r = self.items[name]
+            put(label, g.font_hud, (225, 225, 230), r.x + 16, r.centery)
+            sw = pygame.Rect(r.right - 86, r.centery - 18, 70, 36)
+            pygame.draw.rect(bg, (70, 160, 80) if value else (75, 78, 88), sw, border_radius=18)
+            pygame.draw.circle(bg, (240, 240, 245), (sw.right - 18 if value else sw.x + 18, sw.centery), 14)
+        for name, label in (('reset', "Privzete tipke"), ('back', "Nazaj")):
+            g.text(label, g.font_small, (240, 240, 240), self.items[name].center, bg, shadow=False)
+        if self.capture:
+            g.text("Pritisni novo tipko   •   ESC prekliče", g.font_small, self.GOLD, (410, 572 + OY), bg, shadow=False)
+        elif self.msg[0]:
+            g.text(self.msg[0], g.font_hud, self.msg[1], (410, 572 + OY), bg, shadow=False)
+        g.text("Klik ali dotik   •   puščice izberejo, ENTER potrdi   •   ESC ali N nazaj", g.font_tiny,
+               (150, 150, 155), (W // 2, 702 + OY), bg, shadow=False)
+
+
 class Game:
-    def __init__(self, fullscreen):
+    def __init__(self, fullscreen, settings=None):
+        self.settings = settings or Settings()
+        self.menu = None          # the open settings screen
+        self.cursor_shown = False
+        self.typed_digit = False
+        self.page_pointer = web_page('tankPointerTake')
         flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
         self.screen = pygame.display.set_mode((W, H), flags)
         pygame.display.set_caption("Tank Arena")
@@ -2076,11 +2407,13 @@ class Game:
         self.font_hud = pygame.font.Font(None, 30)
         self.font_tiny = pygame.font.Font(None, 22)
         self.sounds = Sounds()
+        self.sounds.set_volume(self.settings.loudness())
         self.arena = Arena()
         self.crate_sprite = make_crate_sprite()
         self.crate_shadow = pygame.Surface((30, 30), pygame.SRCALPHA)
         pygame.draw.rect(self.crate_shadow, (0, 0, 0, 90), (0, 0, 30, 30), border_radius=4)
         self.pads = {'kb1': Pad('kb1', 'kb1'), 'kb2': Pad('kb2', 'kb2')}
+        self.apply_keys()
         self.scan_pads()
         self.players = []
         self.bullets = []
@@ -2176,6 +2509,28 @@ class Game:
         self.pads.pop(pid, None)
         if self.state == 'lobby':
             self.players = [p for p in self.players if p.pad_id != pid]
+
+    def apply_keys(self):
+        KB_MAPS['kb1'] = dict(self.settings.keys)
+        drive = self.settings.move_keys()
+        self.pads['kb1'].label = f"Tipkovnica {drive}" if len(drive) <= 4 else "Tipkovnica P1"
+
+    def menu_button(self):
+        """Where the settings button is right now, or None."""
+        if self.menu or self.quiz:
+            return None
+        if self.state == 'lobby':
+            return pygame.Rect(W - 262, 52 + OY, 222, 48)
+        if self.paused:
+            return pygame.Rect(W // 2 - 140, HUD + ROWS * T // 2 + 90, 280, 56)
+        return None
+
+    def draw_menu_button(self, dst):
+        r = self.menu_button()
+        if r:
+            pygame.draw.rect(dst, (40, 44, 54), r, border_radius=10)
+            pygame.draw.rect(dst, (240, 220, 120), r, 2, border_radius=10)
+            self.text("Nastavitve (N)", self.font_hud, (240, 240, 240), r.center, dst, shadow=False)
 
     def player_for_pad(self, pid):
         return next((p for p in self.players if p.pad_id == pid), None)
@@ -2300,13 +2655,19 @@ class Game:
 
     # ---- update
 
-    def update(self, dt):
+    def update(self, dt, keys_down=False):
         self.now += dt
         self.shake = max(0.0, self.shake - dt * 1.8)
+        if self.menu:
+            self.menu.update(dt, keys_down)
+            if self.menu.done:   # the key that closed it goes no further than this frame
+                self.menu = None
+                self.lobby_cache = None
+            return
         if self.quiz:
             self.update_quiz(dt)
             return
-        if self.quiz_clock >= QUIZ_INTERVAL and self.at_break():
+        if self.settings.math and self.quiz_clock >= QUIZ_INTERVAL and self.at_break():
             self.quiz = Quiz([p for p in self.players if p.pad_id in self.pads])
             self.sounds.play('wave')
             return
@@ -2317,13 +2678,12 @@ class Game:
 
         self.claim_orphans()
         if self.state in ('countdown', 'play', 'roundover'):
-            for pad in self.pads.values():
-                if self.player_for_pad(pad.pid):
-                    if 'start' in pad.pressed:
-                        self.paused = not self.paused
-                    elif self.paused and ('back' in pad.pressed or 'b' in pad.pressed):
-                        self.to_lobby()
-                        return
+            pressed = set().union(*(pad.pressed for pad in self.pads.values() if self.player_for_pad(pad.pid)))
+            if 'start' in pressed:   # once, however many players press it: both keyboard players share Enter
+                self.paused = not self.paused
+            elif self.paused and ('back' in pressed or 'b' in pressed):
+                self.to_lobby()
+                return
         if self.paused:
             return
         if self.state in ('countdown', 'play'):
@@ -2442,7 +2802,8 @@ class Game:
                     if not sl.finished():
                         sl.new_question()
                 continue
-            pr = self.pads[sl.player.pad_id].pressed
+            pad = self.pads[sl.player.pad_id]
+            pr = set() if self.typed_digit and pad.kind.startswith('kb') else pad.pressed   # a digit key can also be a driving key
             if 'up' in pr:
                 sl.digits[sl.cursor] = (sl.digits[sl.cursor] + 1) % 10
             if 'down' in pr:
@@ -2479,6 +2840,9 @@ class Game:
             sl.msg = [f"Ni pravilno. Še {left} poskus{'a' if left == 2 else ''}.", (255, 110, 90)]
 
     def update_lobby(self):
+        if any('back' in pad.pressed for pad in self.pads.values() if not pad.kind.startswith('kb')):
+            self.menu = SettingsMenu(self)
+            return
         for pad in self.pads.values():
             pl = self.player_for_pad(pad.pid)
             if 'a' in pad.pressed and not pl and len(self.players) < MAX_PLAYERS:
@@ -4675,6 +5039,7 @@ class Game:
             self.dim(150)
             self.text("PAVZA", self.font_big, (255, 255, 255), (W // 2, cy - 30))
             self.text("START nadaljuj   •   BACK / B nazaj v meni", self.font_small, (220, 220, 220), (W // 2, cy + 50))
+            self.draw_menu_button(self.screen)
 
     def wrap(self, s, font, width):
         lines, cur = [], ""
@@ -4782,7 +5147,7 @@ class Game:
         joined = {p.idx: p for p in self.players}
         n_pads = sum(1 for p in self.pads.values() if p.kind in ('ctrl', 'joy'))
         labels = tuple((i, self.pads[p.pad_id].label if p.pad_id in self.pads else "?") for i, p in sorted(joined.items()))
-        key = (self.mode, labels, n_pads)
+        key = (self.mode, labels, n_pads, tuple(self.settings.keys.values()))
         if self.lobby_cache is None or self.lobby_cache[0] != key:
             self.lobby_cache = (key, self.render_lobby(key, joined, n_pads, x0, by, bw, bh, gap))
         self.screen.blit(self.lobby_cache[1], (0, 0))
@@ -4841,8 +5206,15 @@ class Game:
             else:
                 msg = "Pritisni START za vadbo (za tekmo sta potrebna vsaj 2 igralca)"
             self.text(msg, self.font_small, (255, 255, 255), (W // 2, 590 + OY))
-        self.text("Tipkovnica P1: WASD vožnja, Q/E merjenje, SPACE vstop+strel, F posebno, X izstop   •   P2: puščice, , . merjenje, R-CTRL vstop+strel, / posebno, DEL izstop   •   ENTER začetek",
-                  self.font_tiny, (150, 150, 155), (W // 2, 630 + OY), shadow=False)
+        k = {a: key_name(v) for a, v in self.settings.keys.items()}
+        start = "ENTER" if k['start'] == "ENTER" else f"{k['start']} ali ENTER"
+        p1 = (f"Tipkovnica P1: {self.settings.move_keys()} vožnja, {k['ccw']}/{k['cw']} merjenje, {k['fire']} vstop+strel, "
+              f"{k['fire2']} posebno, {k['leave']} izstop")
+        p2 = f"P2: puščice, , . merjenje, R-CTRL vstop+strel, / posebno, DEL izstop   •   {start} začetek"
+        line = f"{p1}   •   {p2}"
+        fits = self.font_tiny.size(line)[0] <= W - 20
+        for y, part in ((630, line),) if fits else ((620, p1), (638, "Tipkovnica " + p2)):
+            self.text(part, self.font_tiny, (150, 150, 155), (W // 2, y + OY), shadow=False)
         goal = {'versus': f"Zmaga, kdor prvi dobi {WIN_SCORE} rund", 'coop': "Val N prinese N pošasti",
                 'race': f"{RACE_LAPS} krogov, zmaga, kdor prvi dobi {RACE_WIN_SCORE} dirke",
                 'santa': f"Premagan Božiček se vrne s {SANTA_HELPERS} škrati več",
@@ -4850,6 +5222,7 @@ class Game:
         quit_hint = "" if WEB else "   •   ESC izhod"
         self.text(f"{goal}   •   B izstop   •   F11 celozaslonsko{quit_hint}",
                   self.font_hud, (150, 150, 155), (W // 2, 660 + OY), shadow=False)
+        self.draw_menu_button(bg)
         self.screen = screen
         return bg
 
@@ -4939,6 +5312,9 @@ class Game:
                 blit_center(bg, big['cat'], x, y)
 
     def draw(self):
+        if self.menu:
+            self.menu.draw()
+            return
         if self.state == 'coopover' and self.taunt:
             self.screen.blit(self.taunt, (0, 0))
             if self.timer <= 0 and int(self.now * 2) % 2:
@@ -4966,12 +5342,39 @@ class Game:
         self.quiz = Quiz(self.players)
         self.draw()
 
+    def read_page_pointer(self):
+        """Clicks and touches as the page saw them (tools/web_display.js), in fractions of the picture. SDL scales mouse
+        positions twice when the canvas is stretched to the window."""
+        for item in str(self.page_pointer.tankPointerTake()).split():
+            kind, x, y = item.split(',')
+            pos = (int(float(x) * W), int(float(y) * H))
+            if kind == 'move':
+                self.pointer(pygame.event.Event(pygame.MOUSEMOTION, pos=pos))
+            else:
+                self.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN if kind == 'down' else pygame.MOUSEBUTTONUP, pos=pos, button=1))
+
+    def pointer(self, e):
+        if self.menu:
+            self.menu.pointer(e)
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            r = self.menu_button()
+            if r and r.collidepoint(e.pos):
+                self.menu = SettingsMenu(self)
+
+    def show_cursor(self):
+        """The mouse is only of use where there is something to click."""
+        want = bool(self.menu or self.menu_button())
+        if want != self.cursor_shown:
+            self.cursor_shown = want
+            pygame.mouse.set_visible(want)
+
     async def run(self):
         added = {pygame.JOYDEVICEADDED, getattr(pygame, 'CONTROLLERDEVICEADDED', -1)}
         removed = {pygame.JOYDEVICEREMOVED, getattr(pygame, 'CONTROLLERDEVICEREMOVED', -1)}
         while True:
             # in a browser the frame rate comes from the display refresh; ticking with a limit would wait a second frame
             dt = min(self.clock.tick(0 if WEB else FPS) / 1000.0, 1 / 30)
+            self.typed_digit = False
             for e in pygame.event.get():
                 if e.type == pygame.QUIT:
                     return
@@ -4979,6 +5382,11 @@ class Game:
                     self.scan_pads()
                 elif e.type in removed:
                     self.remove_pad(e.instance_id)
+                elif e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
+                    if not self.page_pointer:
+                        self.pointer(e)
+                elif e.type == pygame.KEYDOWN and self.menu and e.key != pygame.K_F11:
+                    self.menu.key(e.key)
                 elif e.type == pygame.KEYDOWN:
                     if e.key == pygame.K_F11:
                         if not WEB:     # in a browser, F11 already makes the page fullscreen
@@ -4987,10 +5395,13 @@ class Game:
                         sl = self.quiz_keyboard_slot()
                         if sl:
                             sl.type_digit(int(e.unicode))
+                            self.typed_digit = True
                     elif self.quiz and e.key == pygame.K_BACKSPACE:
                         sl = self.quiz_keyboard_slot()
                         if sl:
                             sl.backspace()
+                    elif e.key == MENU_KEY and self.menu_button():
+                        self.menu = SettingsMenu(self)
                     elif e.key == pygame.K_TAB and self.state == 'lobby' and not self.quiz:
                         self.toggle_mode()
                     elif e.key == pygame.K_ESCAPE:
@@ -4998,10 +5409,13 @@ class Game:
                             if not WEB:     # a browser tab can't be quit
                                 return
                         self.to_lobby()
+            if self.page_pointer:
+                self.read_page_pointer()
             keys = pygame.key.get_pressed()
             for pad in list(self.pads.values()):
                 pad.poll(keys)
-            self.update(dt)
+            self.update(dt, bool(self.menu) and any(keys))
+            self.show_cursor()
             self.draw()
             pygame.display.flip()
             await asyncio.sleep(0)  # the browser only gets to run (and show the frame) here
@@ -5010,11 +5424,11 @@ class Game:
 async def main():
     pygame.mixer.pre_init(22050, -16, 2, 512)
     pygame.init()
-    if web_sound():
+    if web_page('tankSoundPlay'):
         pygame.mixer.quit()     # it would keep feeding the browser silence
     if sdl_ctrl:
         sdl_ctrl.init()
-    game = Game(fullscreen='--windowed' not in sys.argv and not WEB)
+    game = Game('--windowed' not in sys.argv and not WEB, Settings() if '--check' in sys.argv else Settings.load())
     if '--check' in sys.argv:   # the Windows build runs this to prove the bundled .exe starts
         game.self_check()
     else:

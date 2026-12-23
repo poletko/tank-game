@@ -901,4 +901,113 @@ pad.poll(None)
 assert "fire2" in pad.held
 tanks.JOY_LAYOUT = saved
 print("joystick layouts ok")
+
+# ---- settings: binding, swapping, refusing, saved data, the screen itself, and what must not leak out of it
+class Keys(dict):
+    def __missing__(self, k):
+        return 0
+
+
+def frame(keys=()):
+    held = Keys({k: 1 for k in keys})
+    for p in g.pads.values():
+        p.poll(held)
+    g.update(1 / 60, bool(keys))
+    g.draw()
+
+
+def click(name):
+    pos = g.menu.items[name].center
+    for kind in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+        g.pointer(pygame.event.Event(kind, pos=pos, button=1))
+
+
+g.pads = {k: tanks.Pad(k, k) for k in ("kb1", "kb2")}
+g.players = [tanks.Player(0, "kb1"), tanks.Player(1, "kb2")]
+g.quiz = None
+g.to_lobby()
+st = g.settings
+assert not st.saved, "tests must not write the player's settings"
+g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=g.menu_button().center, button=1))
+frame()
+if shots:
+    pygame.image.save(g.screen, os.path.join(shots, "settings.png"))
+for action, _ in tanks.P1_ACTIONS:     # every action, by mouse, with a key held from before that must not count
+    g.menu.wait = 0
+    click(action)
+    frame([pygame.K_g])
+    g.menu.key(pygame.K_g)
+    assert g.menu.capture == action, "a key held since before the click must not be taken"
+    frame()
+    new = pygame.K_KP0 + 1 if action == "fire" else ord("u") if action == "up" else pygame.K_F1 + len(action)
+    while new in st.keys.values():
+        new += 1
+    g.menu.key(new)
+    assert g.menu.capture is None and tanks.KB_MAPS["kb1"][action] == new, action
+click("fire")
+frame()
+for bad in (pygame.K_UP, pygame.K_TAB, tanks.MENU_KEY, pygame.K_RETURN, 0):
+    before = dict(st.keys)
+    g.menu.key(bad)
+    assert g.menu.capture == "fire" and st.keys == before and g.menu.msg[0], bad
+a, b = st.keys["fire"], st.keys["left"]
+g.menu.key(b)
+assert (st.keys["fire"], st.keys["left"]) == (b, a), "a key in use is swapped"
+click("fire")
+frame()
+g.menu.key(pygame.K_ESCAPE)
+assert g.menu and g.menu.capture is None, "ESC only cancels the capture"
+saved = {"version": 1, "keys": dict(st.keys), "volume": 35, "mute": True, "math": False}
+other = tanks.Settings()
+other.read(saved)
+assert (other.keys, other.volume, other.mute, other.math) == (st.keys, 35, True, False)
+for junk in (None, [], {"version": 2, "volume": 5}, {"version": 1, "volume": "x", "keys": {"up": "w", "down": -4}},
+             {"version": 1, "keys": {"up": pygame.K_s}}, {"version": 1, "keys": {"up": pygame.K_UP}}):
+    other = tanks.Settings()
+    other.read(junk)
+    assert other.keys == tanks.Settings.DEFAULT_KEYS and other.volume == 100 and other.math, junk
+click("reset")
+assert tanks.KB_MAPS["kb1"] == tanks.Settings.DEFAULT_KEYS
+r = g.menu.items["volume"]
+g.pointer(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=r.center, button=1))
+assert st.volume == 50
+g.pointer(pygame.event.Event(pygame.MOUSEMOTION, pos=(r.right + 90, r.y), buttons=(1, 0, 0)))
+g.pointer(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=r.center, button=1))
+assert st.volume == 100
+click("mute")
+assert st.loudness() == 0
+click("mute")
+reached = {g.menu.focus}
+for _ in range(400):                   # arrows alone reach everything
+    g.menu.key(random.choice((pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT)))
+    reached.add(g.menu.focus)
+assert reached == set(g.menu.items), set(g.menu.items) - reached
+g.menu.focus = "back"
+g.menu.key(pygame.K_RETURN)            # closing with Enter must not also start the match
+frame([pygame.K_RETURN])
+frame([pygame.K_RETURN])
+assert g.menu is None and g.state == "lobby"
+frame()
+frame([pygame.K_RETURN])
+assert g.state == "countdown"
+frame()
+frame([pygame.K_RETURN])
+assert g.paused, "Enter must pause with two keyboard players"
+g.menu = tanks.SettingsMenu(g)         # open and close it from the pause: still paused, same match
+clock = g.timer
+click("math")
+g.quiz_clock = 1e9
+click("back")
+frame()
+assert g.menu is None and g.paused and g.timer == clock and not st.math
+frame([pygame.K_RETURN])
+assert not g.paused
+g.state = "roundover"
+g.timer = 1.0
+frame()
+assert g.quiz is None, "no math break when it is switched off"
+st.math = True
+frame()
+assert g.quiz is not None
+print("settings ok")
 print("OK")

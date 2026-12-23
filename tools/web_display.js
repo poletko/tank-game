@@ -41,6 +41,32 @@
     for (const name of ['gesturestart', 'gesturechange'])
         document.addEventListener(name, e => e.preventDefault(), {passive: false});
 
+    // Clicks and touches for the game's own buttons, in fractions of the picture; tanks.py collects them every frame
+    let taps = [], down = null;
+    const tap = (kind, e) => {
+        const r = canvas.getBoundingClientRect();
+        const at = `${kind},${((e.clientX - r.left) / r.width).toFixed(5)},${((e.clientY - r.top) / r.height).toFixed(5)}`;
+        if (kind === 'move' && taps.length && taps[taps.length - 1].startsWith('move')) taps.pop();
+        if (taps.length < 50) taps.push(at);
+    };
+    window.addEventListener('pointerdown', e => {
+        if (!started || down !== null || e.button !== 0) return;
+        down = e.pointerId;
+        tap('down', e);
+    }, true);
+    window.addEventListener('pointermove', e => { if (e.pointerId === down) tap('move', e); }, true);
+    for (const name of ['pointerup', 'pointercancel'])
+        window.addEventListener(name, e => {
+            if (e.pointerId !== down) return;
+            down = null;
+            tap('up', e);
+        }, true);
+    window.tankPointerTake = () => {
+        const all = taps.join(' ');
+        taps = [];
+        return all;
+    };
+
     // ---- when the game does not start, say why instead of leaving a black page
 
     const note = text => { if (problems.length < 6) problems.push(String(text).slice(0, 300)); };

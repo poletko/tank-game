@@ -2,11 +2,12 @@
 //
 // pygame's mixer in a browser feeds sound through a ScriptProcessorNode on the same thread as the game, which crackles
 // in Safari whatever the buffer size. Here every sound is handed over once at startup and played on the audio thread.
-// tanks.py (class Sounds) calls tankSoundLoad(name, rate, base64 of 16-bit mono) and tankSoundPlay(name).
+// tanks.py (class Sounds) calls tankSoundLoad(name, rate, base64 of 16-bit mono), tankSoundPlay(name)
+// and tankSoundVolume(0..1).
 (() => {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;                       // tanks.py then falls back to pygame's mixer
-    const VOLUME = 0.6, MAX_VOICES = 24;
+    const VOLUME = 0.6, MAX_VOICES = 24;    // VOLUME leaves headroom for overlapping sounds at 100 %
     const sounds = {};
     let ctx = null, out = null, voices = 0;
 
@@ -44,6 +45,10 @@
         }
         sounds[name] = buffer;
         return n;
+    };
+    window.tankSoundVolume = v => {         // 0 to 1
+        context();
+        out.gain.value = VOLUME * v;
     };
     window.tankSoundPlay = name => {
         const buffer = sounds[name];
