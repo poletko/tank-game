@@ -208,3 +208,6 @@ Always run the smoke test after changes. For visual changes, also look at the sc
 ## Delegating boilerplate
 For large, low-judgment additions (new standalone files, test suites, docs), the `pi-delegate` skill
 can hand the work to the local qwen3-coder-30b model. Always verify what it produces.
+
+- Hosting: the engine is served from `/engine/` (made by `tools/get_engine.py`), not from the internet. `tools/pi/` sets up https on the
+  Pi: Safari 27 runs plain http pages without its fast compiler, about ten times slower. 127.0.0.1 is exempt, so test at the real address.
