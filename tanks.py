@@ -33,6 +33,8 @@ except Exception:  # very old pygame / missing SDL2 GameController support
 
 WEB = sys.platform == 'emscripten'   # running in a browser via pygbag
 
+EDITION = "V2 - iPad/Mac Edition"
+
 W = 1280
 T = 40                      # tile size
 COLS = 32
@@ -2415,7 +2417,7 @@ class Game:
         self.page_pointer = web_page('tankPointerTake')
         flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
         self.screen = pygame.display.set_mode((W, H), flags)
-        pygame.display.set_caption("Tank Arena")
+        pygame.display.set_caption(f"Tank Arena {EDITION}")
         pygame.mouse.set_visible(False)
         self.world = pygame.Surface((W, H))
         self.clock = pygame.time.Clock()
@@ -5203,7 +5205,8 @@ class Game:
         self.arena.draw_bushes(bg, 0)
         screen, self.screen = self.screen, bg     # draw with the usual helpers, but into the cache
         self.dim(170)
-        self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 130 + OY))
+        self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 122 + OY))
+        self.text(EDITION, self.font_hud, (200, 200, 205), (W // 2, 170 + OY))
         self.text("Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200 + OY))
         ammo = "na dirki neomejeno" if self.mode == 'race' else "poberi zaboje s strelivom za polnjenje"
         self.text(f"{MAX_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236 + OY))
