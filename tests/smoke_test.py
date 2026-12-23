@@ -1178,6 +1178,19 @@ g.tell_full_button()
 assert page.area == "", "no hidden button during a match"
 g.to_lobby()
 g.page_full = None
+menu = tanks.SettingsMenu(g)
+st = g.settings
+st.mute, st.music_on, st.music, st.volume = False, True, 40, 80
+menu.activate('music_on')
+assert st.music_loudness() == 0 and st.loudness() == 0.8 and st.music == 40, "only the music goes off"
+again = tanks.Settings()
+again.read({'version': 1, 'music_on': False})
+assert not again.music_on and again.music_loudness() == 0
+menu.activate('music_on')
+assert st.music_loudness() == 0.4
+menu.activate('music_on')
+menu.set_volume('music', 40)
+assert st.music_loudness() == 0.4, "moving the slider switches it on again"
 print("settings ok")
 
 # ---- auto-aim: nearest enemy, clear shots first, bushes hide, the player's own aiming wins
