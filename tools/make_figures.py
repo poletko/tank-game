@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the monsters, elves, bosses, presents and gibs of V4.1 into art/. Needs cairocffi, numpy, opencv-python-headless.
+"""Draw the monsters, elves, bosses, presents and gibs of V4 into art/. Needs cairocffi, numpy, opencv-python-headless.
 
 The user chose this look: the exact flat shapes of the V3 sprites (same coordinates, game units), fresher colours, one even dark
 outline around the whole figure and at most one darker tone along the right side (`sh`). No gloss, no small details, and no new
