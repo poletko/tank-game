@@ -1,0 +1,16 @@
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: #101820; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.container { width: 100%; max-width: 800px; text-align: center; }
+h1 { font-size: clamp(32px, 6vw, 52px); color: #f4d35e; margin-bottom: 10px; }
+.subtitle { color: #aebbc7; margin-bottom: 40px; }
+.card { background: #1e2b36; border: 1px solid #344654; border-radius: 18px; padding: 32px; text-align: left; margin-bottom: 20px; }
+.card h2 { margin-top: 0; color: #f4d35e; }
+.card p { color: #c4cdd5; line-height: 1.6; }
+.button { display: inline-block; background: #57c76f; color: #102015; text-decoration: none; font-weight: 700; padding: 14px 28px; border-radius: 10px; margin-top: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.grid .card { padding: 24px; margin: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.grid .card h2, .grid .card p { margin: 0 0 12px; }
+.grid .button { margin-top: auto; }
+.back { text-align: left; margin: 0; }
+.back a { color: #aebbc7; text-decoration: none; }
+.footer { color: #8193a1; margin-top: 35px; font-size: 13px; }

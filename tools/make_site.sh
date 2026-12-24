@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:?where to?}; ENGINE=${2:-}; PYTHON=${PYTHON:-python3}
-mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
+mkdir -p "$OUT/tank-arena"; SITE=$(cd "$OUT" && pwd); OUT=$SITE/tank-arena      # versions, engine and music stay side by side
 sums() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }     # Linux, Mac
 seal() { (cd "$1" && rm -f SHA256SUMS && find . -type f | sort | while read -r f; do sums "$f"; done > /tmp/sums.$$ && mv /tmp/sums.$$ SHA256SUMS); }
 for v in v2 v3 v4; do
@@ -18,6 +18,6 @@ if [ ! -d "$OUT/engine" ]; then
     if [ -n "$ENGINE" ]; then cp -R "$ENGINE" "$OUT/engine"; else "$PYTHON" tools/get_engine.py "$OUT/engine"; fi
     seal "$OUT/engine"
 fi
-rm -rf "$OUT/setup"; cp -R tools/pi "$OUT/setup"
-cp tools/library/* "$OUT/"
-echo "Done: $OUT"
+rm -rf "$SITE/setup"; cp -R tools/pi "$SITE/setup"
+cp tools/library/*.css tools/library/*.js "$SITE/"; python3 tools/library/make_pages.py "$SITE"
+echo "Done: $SITE (Poletko's other games: tools/make_poletko.py)"

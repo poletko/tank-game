@@ -8,8 +8,8 @@ WEB=/srv/games
 HERE=$(cd "$(dirname "$0")" && pwd)
 ETC=${ETC:-/etc/tank-arena}; LIB=${LIB:-/usr/local/lib/tank-arena}; UNIT=${UNIT:-/etc/systemd/system/tank-arena-https.service}
 [ "$(id -u)" = 0 ] || { echo "Please run it with sudo."; exit 1; }
-[ -d "$WEB/v3" ] || { echo "$WEB/v3 not found, nothing changed."; exit 1; }
-OWNER=$(stat -c %U "$WEB/v3"); GROUP=$(id -gn "$OWNER")
+[ -d "$WEB/tank-arena/v3" ] || { echo "$WEB/tank-arena/v3 not found, nothing changed."; exit 1; }
+OWNER=$(stat -c %U "$WEB/tank-arena/v3"); GROUP=$(id -gn "$OWNER")
 [ "$OWNER" != root ] || { OWNER=${SUDO_USER:-root}; GROUP=$(id -gn "$OWNER"); }
 
 if [ ! -s "$ETC/server.key" ] || [ "${RENEW:-}" = 1 ]; then
@@ -70,7 +70,7 @@ systemctl daemon-reload
 systemctl enable -q tank-arena-https
 systemctl restart tank-arena-https
 sleep 2
-if curl -sf --cacert "$ETC/tank-arena.crt" -o /dev/null "https://$IP:$PORT/v3/"; then
+if curl -sf --cacert "$ETC/tank-arena.crt" -o /dev/null "https://$IP:$PORT/tank-arena/v3/"; then
     echo "OK: https://$IP:$PORT/ works"
 else
     echo "NOT WORKING, please send this:"; systemctl --no-pager -n 15 status tank-arena-https || true; exit 1

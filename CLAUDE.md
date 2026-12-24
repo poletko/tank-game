@@ -19,9 +19,11 @@ as it was. V3 = V2 + auto-aim + music; changes to the rules go into both. `tools
 Raise `BUILD` in `tools/web_build.py` with every release, so `?info=1` tells which one a device runs. The GitHub workflows below
 belong to the original.
 
-## Poletko's other games
-`tools/make_poletko.py` copies his six web games into `site/poletko/` with local fonts and three.js; the games themselves stay unchanged.
-Links are on the start page. `tools/make_site.sh` does not touch that folder.
+## The site on the Pi
+`/` lists all games, `/<game>/` lists the versions of one game, `/<game>/<version>/` is the game: `/tank-arena/v4/`, `/parna-proga/original/`.
+`tools/library/make_pages.py` writes these pages. Tank Arena's versions find the engine and the songs at `../engine/` and `../music/`.
+`tools/make_poletko.py` copies Poletko's six other games as `original`, unchanged except for local fonts and three.js. The user will want
+modified versions of them too: add those beside `original` as `v2` and so on, never change `original`.
 
 ## Files
 - `tanks.py`: the whole game.
