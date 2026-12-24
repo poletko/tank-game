@@ -23,7 +23,8 @@ belong to the original.
 `/` lists all games, `/<game>/` lists the versions of one game, `/<game>/<version>/` is the game: `/tank-arena/v4/`, `/parna-proga/original/`.
 `tools/library/make_pages.py` writes these pages. Tank Arena's versions find the engine and the songs at `../engine/` and `../music/`.
 `tools/make_poletko.py` copies Poletko's six other games as `original`, unchanged except for local fonts and three.js. The user will want
-modified versions of them too: add those beside `original` as `v2` and so on, never change `original`.
+modified versions of them too: add those beside `original` as `v2` and so on, never change `original`. Tromostovje V2 has its own
+repository (a clone of `poletko/tanks2`, branch `v2`, notes in `README_V2.md`).
 
 ## Files
 - `tanks.py`: the whole game.

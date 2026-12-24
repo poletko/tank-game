@@ -11,8 +11,9 @@ GAMES = [   # folder, name, text on the main page, note on its own page, version
         ('v3', 'V3 - auto-aim', 'Everything from V2, plus auto-aim at the nearest enemy and background music, including your own songs.'),
         ('v2', 'V2 - iPad/Mac Edition', 'Made for Safari on iPad and Mac: fits the screen, clean sound, your own keys, volume and other settings.'),
         ('original', BY, 'The original multiplayer tank battle game.')]),
-    ('tromostovje', 'Tromostovje', 'Tanks on a real map of the centre of Ljubljana. 1-5 players.', KEYS, [
-        ('original', BY, 'Battle, races through the city, zombies and the defence of the castle.')]),
+    ('tromostovje', 'Tromostovje', 'Tanks on a real map of the centre of Ljubljana. 1-5 players.', '', [
+        ('v2', 'V2 - auto-aim, touch and music', 'Everything from the original, plus auto-aim, touch controls, your own songs and keys, and settings.'),
+        ('original', BY, 'Battle, races through the city, zombies and the defence of the castle. Needs a controller or keyboard.')]),
     ('ironclad-arena', 'Ironclad Arena', '3D tank battle on a split screen, also against the computer. 1-4 players.', KEYS, [
         ('original', BY, 'Choose players, computer tanks and graphics in the menu.')]),
     ('parna-proga', 'Parna proga', 'Drive a steam train together from Jesenice to Nova Gorica. 2 players.', KEYS, [
