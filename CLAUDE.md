@@ -7,9 +7,10 @@ V4 (branch `dev-v4`) = V3 with new graphics, realistic but clean, as the user ch
 - The game still thinks in units of a 1280 wide picture. `Pic`, `draw`, `transform` and `Font` in tanks.py draw them with `Q` = 2 pixels
   per unit; never call pygame.draw or pygame.transform directly in game code. `?sharp=0` gives Q = 1; `watch_speed` notes slow devices.
 - `art/` is painted by `tools/make_art.py` (cairo, OpenCV; not needed to build or play). 
-- V4.1 (branch `v4/monsters`, served as /v41/ beside 4.0 while the user compares) adds figures from `tools/make_monsters.py`: monsters,
-  elves, bosses, trees, race ground. The user wants the figures FLAT, not 3D-looking: keep DEPTH near 0 there. `hit_flash` lights a
-  figure up when hit instead of painting it white.
+- V4.1 (branch `v4/monsters`, served as /v41/ beside 4.0 while the user compares): monsters, elves, bosses, presents and gibs come from
+  `tools/make_figures.py`: exactly V3's simple flat shapes and faces in fresher colours with one dark outline. The user asked for that
+  look; do not add details or change features. Trees, rider and race ground come from `tools/make_monsters.py` (DEPTH near 0).
+  `hit_flash` lights a figure up when hit instead of painting it white.
 - The desktop needs pygame-ce 2.5.7, the version the web engine has: `pip install pygame-ce==2.5.7 pygbag==0.9.3`.
 - `?info=1` in a browser without a graphics card shows few fps; judge by "game" ms. Still in V3's look: Santa's game over portrait.
 

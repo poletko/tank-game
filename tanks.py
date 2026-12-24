@@ -455,7 +455,7 @@ def soft_tile(color, alpha, grow, blur):
 
 
 def figure(name, w):
-    """A monster or another modelled figure (tools/make_monsters.py), w units wide plus the margin all of them have."""
+    """A monster or another modelled figure (tools/make_figures.py), w units wide plus the margin all of them have."""
     w *= 1 + 3 / FIGURE_UNITS[name]
     return transform.smoothscale(art(name + '.png'), (w, w)).convert_alpha()
 

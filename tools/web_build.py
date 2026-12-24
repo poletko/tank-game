@@ -14,7 +14,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / 'web' / 'tankarena'
 TITLE = "Tank Arena V4.1"
-BUILD = "v4.1.0"      # shown by ?info=1, so it is clear which build a device is running
+BUILD = "v4.1.1"      # shown by ?info=1, so it is clear which build a device is running
 
 # pygbag's runtime looks for its packages on localhost:8000 when the page is opened as "localhost", which ends in a black
 # page unless pygbag's own test server is running; 127.0.0.1 is the same computer without that special case
