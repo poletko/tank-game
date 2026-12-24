@@ -12,6 +12,7 @@ GAMES = [   # folder, name, text on the main page, note on its own page, version
         ('v2', 'V2 - iPad/Mac Edition', 'Made for Safari on iPad and Mac: fits the screen, clean sound, your own keys, volume and other settings.'),
         ('original', BY, 'The original multiplayer tank battle game.')]),
     ('tromostovje', 'Tromostovje', 'Tanks on a real map of the centre of Ljubljana. 1-5 players.', '', [
+        ('v4', 'V4 - big map', 'Everything from V3 on a map of your choice: 1 × 1, 3 × 3 or 8 × 8 km of Ljubljana. New race tracks, and a city map (Z) to jump to any place.'),
         ('v3', 'V3 - modern graphics', 'Everything from V2 with the look of Tank Arena V4: new tanks, zombies and monsters. Also your own player names.'),
         ('v2', 'V2 - auto-aim, touch and music', 'Everything from the original, plus auto-aim, touch controls, your own songs and keys, and settings.'),
         ('original', BY, 'Battle, races through the city, zombies and the defence of the castle. Needs a controller or keyboard.')]),
