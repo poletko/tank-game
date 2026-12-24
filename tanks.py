@@ -22,6 +22,7 @@ import math
 import os
 import random
 import sys
+import time
 from array import array
 
 import pygame
@@ -583,11 +584,35 @@ class Sounds:
 
 # raw joystick layouts for pads without an SDL mapping: axis and button numbers
 XPAD_LAYOUT = {'rx': 3, 'ry': 4, 'lt': 2, 'rt': 5, 'lt_b': None, 'rt_b': None, 'dpad': None,
-               'a': 0, 'b': 1, 'x': 2, 'y': 3, 'lb': 4, 'rb': 5, 'back': 6, 'start': 7}
+               'a': 0, 'b': 1, 'x': 2, 'y': 3, 'lb': 4, 'rb': 5, 'back': 6, 'start': 7, 'fire_a': 0, 'menu': ()}
 # browsers present pads in the W3C "standard gamepad" layout: triggers are buttons, the D-pad is buttons 12-15
 WEB_LAYOUT = {'rx': 2, 'ry': 3, 'lt': None, 'rt': None, 'lt_b': 6, 'rt_b': 7, 'dpad': (12, 13, 14, 15),
-              'a': 0, 'b': 1, 'x': 2, 'y': 3, 'lb': 4, 'rb': 5, 'back': 8, 'start': 9}
+              'a': 0, 'b': 1, 'x': None, 'y': 3, 'lb': None, 'rb': None, 'back': 8, 'start': 9, 'fire_a': None, 'menu': (4, 5, 10, 11)}
+# in the browser tools/web_pads.js has put what the player set for each action on these numbers; 'menu' is the D-pad, also when it doesn't drive
 JOY_LAYOUT = WEB_LAYOUT if WEB else XPAD_LAYOUT
+
+
+PAD_NAMES = {}      # (action, all) -> (name, when it was asked for)
+
+
+def pad_name(action, every=False):
+    """What the controller button for `action` is called ("R2", "X", "krog"), all of them with `every`; "" when it has none."""
+    now = time.monotonic()
+    name, asked = PAD_NAMES.get((action, every), ("", -9.0))
+    if now - asked > 0.5:       # asking the page takes time, and the player may have changed it
+        page = web_page('tankPadName')
+        if page:
+            name = str(page.tankPadName(action, every))
+        else:
+            some = {'fire': "R2 / R1 / X", 'fire2': "L2 / L1 / kvadrat", 'a': "X", 'b': "krog", 'y': "trikotnik", 'start': "Options", 'back': "Share"}[action]
+            name = some if every else some.split(' / ')[0]
+        PAD_NAMES[action, every] = name, now
+    return name
+
+
+def either(*names):
+    names = [n for n in names if n]
+    return " / ".join(names)
 
 
 class Pad:
@@ -647,12 +672,15 @@ class Pad:
             if math.hypot(rx, ry) > 0.5:
                 aim = math.atan2(ry, rx)
             # trigger axes rest at -1
-            if (lay['rt'] is not None and na > lay['rt'] and ax(lay['rt']) > 0.0) or bt(lay['rt_b']) or bt(lay['rb']) or bt(lay['a']):
+            if (lay['rt'] is not None and na > lay['rt'] and ax(lay['rt']) > 0.0) or bt(lay['rt_b']) or bt(lay['rb']) or bt(lay['fire_a']):
                 held.add('fire')
             if (lay['lt'] is not None and na > lay['lt'] and ax(lay['lt']) > 0.0) or bt(lay['lt_b']) or bt(lay['lb']) or bt(lay['x']):
                 held.add('fire2')
             for name in ('a', 'b', 'y', 'start', 'back'):
                 if bt(lay[name]):
+                    held.add(name)
+            for name, b in zip(('up', 'down', 'left', 'right'), lay['menu']):
+                if bt(b):
                     held.add(name)
         else:
             k = KB_MAPS[self.kind]
@@ -2285,6 +2313,10 @@ class SettingsMenu:
         self.items['math_every'] = pygame.Rect(800, 505 + OY, 440, 68)
         self.items['reset'] = pygame.Rect(40, 610 + OY, 355, 68)
         self.items['back'] = pygame.Rect(800, 610 + OY, 440, 68)
+        self.page_pads = web_page('tankPads')    # the page's panel for the controller buttons
+        if self.page_pads:
+            self.items['pads'] = pygame.Rect(800, 610 + OY, 270, 68)
+            self.items['back'] = pygame.Rect(1085, 610 + OY, 155, 68)
         if game.full_state():
             self.items['fullscreen'] = pygame.Rect(410, 610 + OY, 355, 68)
         self.focus = 'back'
@@ -2349,6 +2381,8 @@ class SettingsMenu:
             self.g.sounds.play('join')
         elif name == 'fullscreen':
             self.g.page_full.tankFullscreenToggle()     # by keyboard; the page itself answers clicks and touches
+        elif name == 'pads':
+            self.page_pads.tankPads(True)       # it takes the keys and controllers until it is closed
         elif name == 'back':
             self.done = True
 
@@ -2490,7 +2524,7 @@ class SettingsMenu:
         x = track.x + track.w * (st.math_every - low) // (high - low)
         pygame.draw.rect(bg, (110, 200, 110) if st.math else (110, 112, 120), (track.x, track.y, x - track.x, track.h), border_radius=6)
         pygame.draw.circle(bg, (235, 235, 240) if st.math else (150, 152, 160), (x, r.centery), 16)
-        for name, label in (('reset', "Privzete tipke"), ('back', "Nazaj"), ('fullscreen', g.full_label())):
+        for name, label in (('reset', "Privzete tipke"), ('pads', "Gumbi kontrolerja"), ('back', "Nazaj"), ('fullscreen', g.full_label())):
             if name in self.items:
                 g.text(label, g.font_small, (240, 240, 240), self.items[name].center, bg, shadow=False)
         if self.capture:
@@ -5160,7 +5194,7 @@ class Game:
                 self.screen.blit(img, (x, cy + 25))
                 x += img.get_width() + 40
             if self.timer <= 0:
-                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (W // 2, cy + 90))
+                self.text(f"Pritisni {pad_name('a')} za nadaljevanje", self.font_small, (220, 220, 220), (W // 2, cy + 90))
             return
         if self.state == 'countdown':
             n = max(1, math.ceil(self.timer))
@@ -5190,7 +5224,7 @@ class Game:
             self.text(f"{best.cname} ZMAGA TEKMO!", self.font_med, best.color, (W // 2, cy - 60))
             self.draw_scores(cy + 10)
             if self.timer <= 0:
-                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (W // 2, cy + 90))
+                self.text(f"Pritisni {pad_name('a')} za nadaljevanje", self.font_small, (220, 220, 220), (W // 2, cy + 90))
         if self.paused:
             self.dim(150)
             self.text("PAVZA", self.font_big, (255, 255, 255), (W // 2, cy - 30))
@@ -5198,7 +5232,7 @@ class Game:
             hints = [f"{key_name(KB_MAPS[k]['start'])} nadaljuj   •   {key_name(KB_MAPS[k]['leave'])} izstop v glavni meni"
                      for k in ('kb1', 'kb2') if k in kinds][:1]
             if kinds - {'kb1', 'kb2'}:
-                hints.append("START nadaljuj   •   BACK / B izstop v glavni meni")
+                hints.append("   •   ".join(f"{b} {what}" for b, what in ((pad_name('start'), "nadaljuj"), (either(pad_name('back'), pad_name('b')), "izstop v glavni meni")) if b))
             for i, hint in enumerate(hints):
                 self.text(hint, self.font_small, (220, 220, 220), (W // 2, cy + 64 - 28 * (len(hints) - 1 - i)))
             self.draw_menu_button(self.screen)
@@ -5241,7 +5275,7 @@ class Game:
         self.text("MATEMATIČNI ODMOR", self.font_med, (240, 210, 110), (W // 2, 52 + OY))
         for sl, card in zip(self.quiz.slots, self.quiz_cards()):
             self.draw_quiz_card(sl, card)
-        self.text("Gor / dol: spremeni števko   •   Levo / desno: izberi mesto   •   A ali START: potrdi",
+        self.text(f"Gor / dol: spremeni števko   •   Levo / desno: izberi mesto   •   {either(pad_name('a'), pad_name('start'))}: potrdi",
                   self.font_hud, (190, 190, 200), (W // 2, 676 + OY), shadow=False)
         self.text("Tipkovnica: številke 0-9, Backspace briše, Enter potrdi", self.font_tiny, (150, 150, 160), (W // 2, 704 + OY), shadow=False)
 
@@ -5309,7 +5343,7 @@ class Game:
         joined = {p.idx: p for p in self.players}
         n_pads = sum(1 for p in self.pads.values() if p.kind in ('ctrl', 'joy'))
         labels = tuple((i, self.pads[p.pad_id].label if p.pad_id in self.pads else "?") for i, p in sorted(joined.items()))
-        key = (self.mode, labels, n_pads, tuple(self.settings.keys.values()), tuple(self.settings.keys2.values()),
+        key = (self.mode, labels, n_pads, tuple(pad_name(a, True) for a in ('fire', 'fire2', 'a', 'b', 'y', 'start')), tuple(self.settings.keys.values()), tuple(self.settings.keys2.values()),
                self.full_state())
         if self.lobby_cache is None or self.lobby_cache[0] != key:
             self.lobby_cache = (key, self.render_lobby(key, joined, n_pads, x0, by, bw, bh, gap))
@@ -5324,7 +5358,7 @@ class Game:
                 blit_center(self.screen, body, x + bw // 2, by + 115)
                 blit_center(self.screen, tur, x + bw // 2, by + 115)
             elif int(self.now * 2) % 2:
-                self.text("Pritisni A", self.font_hud, (170, 170, 175), (x + bw // 2, by + 120), shadow=False)
+                self.text(f"Pritisni {pad_name('a')}", self.font_hud, (170, 170, 175), (x + bw // 2, by + 120), shadow=False)
 
     def render_lobby(self, key, joined, n_pads, x0, by, bw, bh, gap):
         bg = pygame.Surface((W, H)).convert()
@@ -5334,7 +5368,7 @@ class Game:
         self.dim(170)
         self.text("TANK ARENA", self.font_big, (240, 220, 120), (W // 2, 122 + OY))
         self.text(EDITION, self.font_hud, (200, 200, 205), (W // 2, 170 + OY))
-        self.text("Leva palica: vožnja   •   Desna palica: merjenje   •   RT / RB / A: strel   •   LT / LB / X: posebno orožje", self.font_small, (200, 200, 200), (W // 2, 200 + OY))
+        self.text("Leva palica: vožnja   •   Desna palica: merjenje" + "".join(f"   •   {pad_name(a, True)}: {what}" for a, what in (('fire', "strel"), ('fire2', "posebno orožje")) if pad_name(a, True)), self.font_small, (200, 200, 200), (W // 2, 200 + OY))
         ammo = "na dirki neomejeno" if self.mode == 'race' else f"vsak zaboj doda {CRATE_AMMO[0]} ali {CRATE_AMMO[1]}, največ {MAX_AMMO}"
         self.text(f"{START_AMMO} granat na tank - {ammo}", self.font_hud, (230, 200, 110), (W // 2, 236 + OY))
         labels = dict(key[1])
@@ -5360,15 +5394,15 @@ class Game:
         else:
             self.text("NAČIN:  NAGAJIVEC  -  en igralec postavlja zidove, ostali se branijo zombijev",
                       self.font_small, (230, 150, 90), (W // 2, 522 + OY))
-        self.text("Y / TAB zamenja način", self.font_tiny, (170, 170, 175), (W // 2, 548 + OY), shadow=False)
+        self.text(f"{either(pad_name('y'), 'TAB')} zamenja način", self.font_tiny, (170, 170, 175), (W // 2, 548 + OY), shadow=False)
         self.text(f"Povezani kontrolerji: {n_pads}", self.font_tiny, (150, 150, 155), (W // 2, 568 + OY), shadow=False)
         if joined:
             if len(joined) > 1 or self.mode in ('coop', 'race'):
-                msg = "Pritisni START za začetek"
+                msg = f"Pritisni {either(pad_name('start'), 'ENTER')} za začetek"
             elif self.mode in SOLO_MODES:
                 msg = "Za ta način sta potrebna vsaj 2 igralca"
             else:
-                msg = "Pritisni START za vadbo (za tekmo sta potrebna vsaj 2 igralca)"
+                msg = f"Pritisni {either(pad_name('start'), 'ENTER')} za vadbo (za tekmo sta potrebna vsaj 2 igralca)"
             self.text(msg, self.font_small, (255, 255, 255), (W // 2, 590 + OY))
         st = self.settings
         start = key_name(st.keys['start'])
@@ -5384,7 +5418,8 @@ class Game:
                 'santa': f"Premagan Božiček se vrne s {SANTA_HELPERS} škrati več",
                 'builder': f"Vsak val ima {BUILDER_WAVE_GROWTH} zombija več, zidovi ne smejo blizu tankov"}[self.mode]
         quit_hint = "" if WEB else "   •   ESC izhod"
-        self.text(f"{goal}   •   B izstop{'' if WEB else '   •   F11 celozaslonsko'}{quit_hint}",
+        leave = pad_name('b')
+        self.text(f"{goal}{'   •   ' + leave + ' izstop' if leave else ''}{'' if WEB else '   •   F11 celozaslonsko'}{quit_hint}",
                   self.font_hud, (150, 150, 155), (W // 2, 660 + OY), shadow=False)
         self.draw_menu_button(bg)
         self.screen = screen
@@ -5482,7 +5517,7 @@ class Game:
         if self.state == 'coopover' and self.taunt:
             self.screen.blit(self.taunt, (0, 0))
             if self.timer <= 0 and int(self.now * 2) % 2:
-                self.text("Pritisni A za nadaljevanje", self.font_small, (220, 220, 220), (960, 640 + OY))
+                self.text(f"Pritisni {pad_name('a')} za nadaljevanje", self.font_small, (220, 220, 220), (960, 640 + OY))
         elif self.state == 'lobby':
             self.draw_lobby()
         else:

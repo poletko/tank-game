@@ -213,3 +213,7 @@ can hand the work to the local qwen3-coder-30b model. Always verify what it prod
   Pi: Safari 27 runs plain http pages without its fast compiler, about ten times slower. 127.0.0.1 is exempt, so test at the real address.
 - The outermost tiles are half outside the picture: walls half a tile thick, as the user wanted. Tile (0, 0) begins at (GX, GY), so use
   `tile_center`, `Arena.tile` or GX/GY and never c * T alone. ROWS is one more than the tiles that fit (SHOWN).
+
+## Controller buttons
+`tools/web_pads.js` lets only the buttons through that the player gave to something (Nastavitve, Gumbi kontrolerja) and puts them on the numbers of
+`WEB_LAYOUT`; `tools/pads.js` is the same file as Tromostovje's `src/pads.js`. Texts name buttons with `pad_name()`. The choice (`tankarena.pad`) is shared by V2, V3, V4.

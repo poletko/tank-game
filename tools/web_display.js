@@ -84,7 +84,7 @@
         if (taps.length < 50) taps.push(at);
     };
     window.addEventListener('pointerdown', e => {
-        if (!started || down !== null || e.button !== 0) return;
+        if (!started || down !== null || e.button !== 0 || (e.target.closest && e.target.closest('#padset'))) return;
         down = e.pointerId;
         tap('down', e);
     }, true);
@@ -121,7 +121,7 @@
         if (answer && answer.catch) answer.catch(() => {}); // refused: the game goes on in the window
     };
     const fullTap = (x, y) => {
-        if (!fullArea || !started) return;
+        if (!fullArea || !started || (window.tankPadsOpen && window.tankPadsOpen())) return;
         const r = canvas.getBoundingClientRect(), [ax, ay, aw, ah] = fullArea;
         const px = (x - r.left) / r.width, py = (y - r.top) / r.height;
         if (px >= ax && px <= ax + aw && py >= ay && py <= ay + ah) window.tankFullscreenToggle();
