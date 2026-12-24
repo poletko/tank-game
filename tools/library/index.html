@@ -15,6 +15,11 @@ h1 { font-size: clamp(32px, 6vw, 52px); color: #f4d35e; margin-bottom: 10px; }
 .card p { color: #c4cdd5; line-height: 1.6; }
 .button { display: inline-block; background: #57c76f; color: #102015; text-decoration: none; font-weight: 700; padding: 14px 28px; border-radius: 10px; margin-top: 12px; }
 .footer { color: #8193a1; margin-top: 35px; font-size: 13px; }
+.more { color: #f4d35e; margin: 48px 0 6px; }
+.note { color: #aebbc7; margin: 0 0 24px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.small { padding: 24px; margin: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.small .button { margin-top: auto; }
 </style>
 <script src="to-https.js"></script></head>
 <body>
@@ -56,6 +61,41 @@ h1 { font-size: clamp(32px, 6vw, 52px); color: #f4d35e; margin-bottom: 10px; }
     </p>
     <a class="button" href="/original/">▶ Start Game</a>
   </section>
+
+  <h2 class="more">MORE GAMES BY POLETKO</h2>
+  <p class="note">Play with a controller or keyboard. These games have no touch controls.</p>
+  <div class="grid">
+    <section class="card small">
+      <h2>Tromostovje</h2>
+      <p>Tank battle, races, zombies and castle defence on a real map of the centre of Ljubljana. 1-5 players.</p>
+      <a class="button" href="/poletko/tanks2/">▶ Start Game</a>
+    </section>
+    <section class="card small">
+      <h2>Ironclad Arena</h2>
+      <p>3D tank battle on a split screen, also against computer tanks. 1-4 players.</p>
+      <a class="button" href="/poletko/tank3d/">▶ Start Game</a>
+    </section>
+    <section class="card small">
+      <h2>Parna proga</h2>
+      <p>Drive a steam train together from Jesenice to Nova Gorica. 2 players.</p>
+      <a class="button" href="/poletko/train/">▶ Start Game</a>
+    </section>
+    <section class="card small">
+      <h2>Izlet v hribe</h2>
+      <p>From Ljubljana to Triglav by train, horses, gondola and zeppelin. 2 players.</p>
+      <a class="button" href="/poletko/train2/">▶ Start Game</a>
+    </section>
+    <section class="card small">
+      <h2>Tapkači</h2>
+      <p>Lead a crowd of little wanderers home. Puzzles for 1-2 players.</p>
+      <a class="button" href="/poletko/lemmings/">▶ Start Game</a>
+    </section>
+    <section class="card small">
+      <h2>Powder Panic</h2>
+      <p>Winter games: downhill, halfpipe and a snow brawl. 2 players.</p>
+      <a class="button" href="/poletko/ski-or-die/">▶ Start Game</a>
+    </section>
+  </div>
 
   <p class="footer">
     Hosted on Raspberry Pi 4 · Kingston SSD

@@ -19,6 +19,10 @@ as it was. V3 = V2 + auto-aim + music; changes to the rules go into both. `tools
 Raise `BUILD` in `tools/web_build.py` with every release, so `?info=1` tells which one a device runs. The GitHub workflows below
 belong to the original.
 
+## Poletko's other games
+`tools/make_poletko.py` copies his six web games into `site/poletko/` with local fonts and three.js; the games themselves stay unchanged.
+Links are on the start page. `tools/make_site.sh` does not touch that folder.
+
 ## Files
 - `tanks.py`: the whole game.
 - `run.sh` / `run.bat`: Linux / Windows launchers; they check that pygame is installed and pass args through (`--windowed`).
