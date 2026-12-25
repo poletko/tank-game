@@ -11,16 +11,21 @@ GAMES = [   # folder, name, text on the main page, note on its own page, version
         ('v3', 'V3 - auto-aim', 'Everything from V2, plus auto-aim at the nearest enemy and background music, including your own songs.'),
         ('v2', 'V2 - iPad/Mac Edition', 'Made for Safari on iPad and Mac: fits the screen, clean sound, your own keys, volume and other settings.'),
         ('original', BY, 'The original multiplayer tank battle game.')]),
-    ('tromostovje', 'Tromostovje', 'Tanks on a real map of the centre of Ljubljana. 1-5 players.', '', [
-        ('v4', 'V4 - big map', 'Everything from V3 on a map of your choice: 1 × 1, 3 × 3 or 8 × 8 km of Ljubljana. New race tracks, and a city map (Z) to jump to any place.'),
-        ('v3', 'V3 - modern graphics', 'Everything from V2 with the look of Tank Arena V4: new tanks, zombies and monsters. Also your own player names.'),
+    ('tromostovje', 'Tromostovje', 'Tanks on a real map, of Ljubljana, Piran or Želiv (CZ). 1-5 players.', '', [
+        ('v3', 'V3 - Ljubljana and Želiv (CZ)', 'Everything from V2 with modern graphics, on two real maps. Switch between them on the start screen, with K or L3. Ljubljana: 1 × 1, 3 × 3 or 8 × 8 km, with the castle to defend and races through the city. Želiv and its surroundings: 1.6 × 1.6, 3 × 3, 8 × 7 or 19.5 × 12.3 km, up to Humpolec, Hojanovice and Vystrkov, with the monastery to defend and races across the fields. New race tracks, a full map (Z), your own controller buttons, names and tank sounds.'),
         ('v2', 'V2 - auto-aim, touch and music', 'Everything from the original, plus auto-aim, touch controls, your own songs and keys, and settings.'),
+        ('piran', 'Piran by Poletko', 'The newest version by Poletko: Ljubljana and Piran, snow, a mechanic for your tank, jumps through burning rings, castle towers and an English quiz. Needs a controller or keyboard.'),
         ('original', BY, 'Battle, races through the city, zombies and the defence of the castle. Needs a controller or keyboard.')]),
-    ('ironclad-arena', 'Ironclad Arena', '3D tank battle on a split screen, also against the computer. 1-4 players.', KEYS, [
-        ('original', BY, 'Choose players, computer tanks and graphics in the menu.')]),
-    ('parna-proga', 'Parna proga', 'Drive a steam train together from Jesenice to Nova Gorica. 2 players.', KEYS, [
-        ('original', BY, 'One drives the engine, the other shovels the coal.')]),
+    ('ironclad-arena', 'Ironclad Arena', '3D tank battle on a split screen, also against the computer. 1-4 players.', '', [
+        ('v4', 'V4 - 10 km map, villages and weather', 'Everything from V3 on maps up to 10 × 10 km with roads and bridges: take the villages, choose your tank, two kinds of shells, mines, smoke and air strikes, rain, fog and night.'),
+        ('v3', 'V3 - maps, teams and waves', 'Everything from V2, plus maps up to 3 km, winter, desert and evening maps, teams, waves of enemies with bosses, three levels of computer tanks, and tanks with more detail and visible damage.'),
+        ('v2', 'V2 - new look, touch and music', 'New light, trees, ground and water, a view from behind the tank, touch controls, your own controller buttons and your songs.'),
+        ('original', BY, 'Choose players, computer tanks and graphics in the menu. Needs a controller or keyboard.')]),
+    ('parna-proga', 'Parna proga', 'Drive a steam train together from Jesenice to Nova Gorica. 2 players.', '', [
+        ('v2', 'V2 - saved ride, touch and own buttons', 'The ride is saved at every station, so a crash no longer costs the whole trip. Touch for both players on one iPad, your own controller buttons and keys, a sharp picture, easier or no maths, your own songs and best scores.'),
+        ('original', BY, 'One drives the engine, the other shovels the coal. Needs controllers or a keyboard.')]),
     ('izlet-v-hribe', 'Izlet v hribe', 'From Ljubljana to Triglav by train, horses, gondola and zeppelin. 2 players.', KEYS, [
+        ('v2', 'V2 - turnouts repaired', 'The original with working turnouts in Radovljica and Jesenice: they cannot be switched under a train, an engine stops before a wrong one, and the track plan shows the real way.'),
         ('original', BY, 'Twelve stages, and three songs to sing into the microphone.')]),
     ('tapkaci', 'Tapkači', 'Lead a crowd of little wanderers home. Puzzles for 1-2 players.', KEYS, [
         ('original', BY, 'Puzzles by moonlight, with short maths breaks.')]),
